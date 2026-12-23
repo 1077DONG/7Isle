@@ -1,0 +1,25 @@
+# Build output and local caches
+qihaodao-android/app/build/
+qihaodao-android/build/
+qihaodao-android/.gradle/
+qihaodao-android/.kotlin/
+qihaodao-android/local.properties
+*.hprof
+*.log
+*.apk
+*.aab
+
+# Signing material and passwords: never commit
+qihaodao-android/keystore/
+qihaodao-android/keystore.properties
+*.jks
+*.keystore
+*.p12
+*.pfx
+keystore.properties
+
+# IDE / OS files
+.idea/
+*.iml
+.DS_Store
+Thumbs.db

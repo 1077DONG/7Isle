@@ -1,0 +1,57 @@
+七号岛 · 第三方组件与素材说明
+================================
+
+本项目（除另有说明外）的代码以 MIT 许可证发布，版权归 1077DONG 所有，完整条款见同目录 LICENSE。
+
+一、第三方软件组件
+
+以下为本项目直接依赖的主要开源组件（版本以 qihaodao-android/app/build.gradle.kts 与
+qihaodao-android/build.gradle.kts 为准）。各组件版权归其各自作者所有，按各自许可证分发；
+本文件只是致谢与概览，不能替代各组件包内的 LICENSE / NOTICE 原文。通过 Gradle 拉取的
+传递依赖同样受其各自许可证约束。
+
+运行时依赖
+----------
+- AndroidX Core KTX 1.13.1、AndroidX Activity Compose 1.9.3、AndroidX AppCompat 1.7.0
+- AndroidX Compose BOM 2024.10.01（ui、ui-graphics、foundation、material3、
+  material-icons-extended、ui-tooling-preview）
+- AndroidX Lifecycle Runtime Compose / ViewModel Compose 2.8.7
+- AndroidX DataStore Preferences 1.1.1
+  以上 AndroidX / Jetpack 组件：Apache License 2.0
+  https://developer.android.com/jetpack/androidx
+- OkHttp 4.12.0（Square）：Apache License 2.0
+  https://square.github.io/okhttp/
+- Kotlin / kotlinx.serialization-json 1.7.3、kotlinx-coroutines-android 1.8.1：Apache License 2.0
+  https://github.com/Kotlin/kotlinx.serialization
+  https://github.com/Kotlin/kotlinx.coroutines
+- Coil Compose 2.7.0、Coil GIF 2.7.0：Apache License 2.0
+  https://coil-kt.github.io/coil/
+- ZXing Core 3.5.3：Apache License 2.0
+  https://github.com/zxing/zxing
+- ZXing Android Embedded 4.3.0（JourneyApps）：Apache License 2.0
+  https://github.com/journeyapps/zxing-android-embedded
+
+构建与测试工具（不随 APK 运行时分发）
+------------------------------------
+- Android Gradle Plugin 8.7.3、Kotlin Gradle Plugin 2.0.21：Apache License 2.0
+- JUnit 4.13.2：Eclipse Public License 1.0
+  https://junit.org/junit4/
+- kotlinx-coroutines-test 1.8.1：Apache License 2.0
+- Gradle 8.10.2：Apache License 2.0（构建工具，仓库不包含其二进制）
+
+二、应用图标与视觉素材
+
+应用图标 v3 的原始稿由 1077DONG 提供并声明拥有版权，并经授权按原轮廓重制；已确认的 v3
+交付包含 1024 母版、512 衍生版、矢量源、adaptive 图层与各密度切图，工程运行时接入了其中的
+adaptive 图层与 mipmap 各密度资源。
+视觉规格原文注明：「原作者权益不因应用代码开源自动变更。」因此：
+
+- 代码的 MIT 许可只覆盖 1077DONG 享有著作权的代码与文档；
+- 若需将图标、配色、界面设计等美术素材单独用于其他项目、再许可或再分发，请先与权利人确认；
+- 如权利人另有书面说明，以该说明为准。
+
+三、站点内容与名称
+
+「X 岛揭示板」及其站点名称、接口、帖子、图片、头像等内容归站点与原作者所有。本项目是
+非官方第三方客户端，与站点运营方无隶属、合作、赞助或授权关系，不主张对上述内容的任何权利。
+站内内容的保存与分享仅供个人查看与交流使用，请遵守站点规则与适用法律。

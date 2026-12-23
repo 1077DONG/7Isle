@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 夜间的启动背景 -->
+<resources>
+    <color name="splash_background">#FF101A1C</color>
+</resources>

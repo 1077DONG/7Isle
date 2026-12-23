@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  只看 PO · 未选中（常态，空心卡片 + 镂空 P / O）。
+  24×24 画布、22×18 外形、2dp 边框；单条路径 + evenOdd 填充规则，保留原始几何。
+  autoMirrored=false：图形里的 P、O 是字标，不随 RTL 翻转。
+  颜色由 Compose 侧的 Icon tint 决定（未选中 onSurfaceVariant / 选中 primary）。
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24"
+    android:autoMirrored="false">
+    <path
+        android:fillColor="#FF000000"
+        android:fillType="evenOdd"
+        android:pathData="M6 3 H18 Q23 3 23 8 V16 Q23 21 18 21 H6 Q1 21 1 16 V8 Q1 3 6 3 Z M6 5 H18 Q21 5 21 8 V16 Q21 19 18 19 H6 Q3 19 3 16 V8 Q3 5 6 5 Z M5 16.5 V7.5 H8.3 Q11.5 7.5 11.5 10.7 Q11.5 14 8.3 14 H7 V16.5 Z M7 9.5 H8.3 Q9.5 9.5 9.5 10.7 Q9.5 12 8.3 12 H7 Z M16 7.3 Q19.5 7.3 19.5 11 V13 Q19.5 16.7 16 16.7 Q12.5 16.7 12.5 13 V11 Q12.5 7.3 16 7.3 Z M16 9.3 Q14.5 9.3 14.5 11 V13 Q14.5 14.7 16 14.7 Q17.5 14.7 17.5 13 V11 Q17.5 9.3 16 9.3 Z" />
+</vector>

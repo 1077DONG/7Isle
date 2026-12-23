@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    分享图片用的 FileProvider（1.3.5b）。
+
+    只暴露 cacheDir/share/ 这一个子目录：分享是临时动作，图片没有理由长期留在
+    可被其它应用读的地方，也没有理由暴露缓存里的其他东西。
+    name="share" 必须与 Share.kt 里的 SHARE_DIR 一致。
+-->
+<paths>
+    <cache-path
+        name="share"
+        path="share/" />
+</paths>

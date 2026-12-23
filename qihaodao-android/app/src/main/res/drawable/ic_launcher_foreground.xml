@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  七号岛图标 · 自适应前景层（API 26+）
+  彩色前景透明底：双树/入水/波纹 #7FE0DC，海鸟/岛/灯塔 #FFFFFF；背景深青 #0E5C5E 由 @color/ic_launcher_background 提供。
+  108×108dp 画布；整幅设计坐标映射到 [17,91]：translate(17,17) 后按 0.09635416666666667 缩放。
+  路径与设计源逐点一致，未重画；fillType=evenOdd 保留灯塔窗孔。
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:translateX="17"
+        android:translateY="17"
+        android:scaleX="0.09635416666666667"
+        android:scaleY="0.09635416666666667">
+        <!-- pine-small -->
+        <path
+            android:fillColor="#7FE0DC"
+            android:fillType="evenOdd"
+            android:pathData="M377 315 L377 290 L368 290 L375 273 L371 273 L380.5 251 Q382 248 383.5 251 L393 273 L389 273 L396 290 L386 290 L386 315 Z" />
+        <!-- pine-tall -->
+        <path
+            android:fillColor="#7FE0DC"
+            android:fillType="evenOdd"
+            android:pathData="M415 309 L415 278 L400.5 278 L412 250 L405 250 L420 218 Q421.2 215.5 422.5 218 L437.5 250 L430 250 L442 278 L427 278 L427 309 Z" />
+        <!-- gull -->
+        <path
+            android:fillColor="#FFFFFF"
+            android:fillType="evenOdd"
+            android:pathData="M303 156 C317 151 332 154 344 166 C356 158 368 153 384 157 C367 162 355 168 344 179.5 C332 167 320 161 303 156 Z" />
+        <!-- island-lighthouse -->
+        <path
+            android:fillColor="#FFFFFF"
+            android:fillType="evenOdd"
+            android:pathData="M86.5 402 L251.5 275 C260 268.5 271 267 282 271 L375.5 309.8 Q382 312.3 389.5 310.4 L472 290.2 L483.5 210 L478.2 204.5 L478.2 195 Q478.2 192 481.2 192 L488 192 L488 174 L485.7 174 C482.1 174 481.2 170.2 483.8 167.4 L504 147.5 L504 139 L511 139 L511 147.5 L531.4 167.4 C534 170.2 533 174 529.5 174 L527 174 L527 192 L534 192 Q537 192 537 195 L537 204.5 L531.7 210 L544.5 294.5 L585.3 308 C591.2 310 594.3 312.6 597.4 318.3 L642.7 399 C647 406.7 645.4 415.5 639.6 420.8 L526.8 521.1 Q525 522.8 527.6 524.2 C545.8 533.9 580 540.6 599.3 548.2 Q601 549.3 597.6 549.6 C562 550.5 529.4 547.2 509 557.5 C489 567.6 459 564.4 425.6 558 L521.1 417 C525.8 409.9 521.4 402 512.8 402 Z M495 175 L517 175 L517 193 L495 193 Z M501.4 227 L513.8 227 L515 246 L500 246 Z" />
+        <!-- inlet -->
+        <path
+            android:fillColor="#7FE0DC"
+            android:fillType="evenOdd"
+            android:pathData="M57.5 433.6 Q64.3 431 80 431 L460 431 Q463 431 459.5 434 L303.4 549.1 C291.5 559 254.4 549.1 242.4 536.5 C234.4 528 256.4 527.9 270.3 523.4 Q277.5 520.9 269.8 518 L207.5 502.8 C199 500.6 199.4 496.1 208 494.1 C217 492.1 231 491.8 239 490.1 C245.4 488.8 244.2 484.2 237.9 482.4 L57.6 435 Q55.5 434.4 57.5 433.6 Z" />
+        <!-- swell -->
+        <path
+            android:fillColor="#7FE0DC"
+            android:fillType="evenOdd"
+            android:pathData="M255 604.4 C300 599 330 582.2 374.5 583 C413.5 583.6 443 602.2 481.4 602.2 C523 602.2 537.1 576.4 569 579.2 Q570.5 579.5 568.1 580.5 C543 589.8 532.6 618.9 473.6 623.7 C421.3 628 401.5 596.7 338.5 605.1 C305 609.6 281 613.3 255 605.6 Q253.2 605 255 604.4 Z" />
+    </group>
+</vector>
