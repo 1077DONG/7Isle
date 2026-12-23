@@ -1,3 +1,5 @@
+# Actions 每周检查版本更新；Gradle 依赖的版本升级需要完整构建与设备回归，不自动开 PR。
+# Gradle 依赖的已知漏洞仍由仓库已开启的 Dependabot security updates 提醒并手动升级。
 version: 2
 updates:
   - package-ecosystem: "github-actions"
@@ -10,21 +12,3 @@ updates:
     open-pull-requests-limit: 5
     commit-message:
       prefix: "ci"
-
-  - package-ecosystem: "gradle"
-    directory: "/qihaodao-android"
-    schedule:
-      interval: "weekly"
-      day: "monday"
-      time: "04:30"
-      timezone: "Asia/Shanghai"
-    open-pull-requests-limit: 3
-    commit-message:
-      prefix: "deps"
-    # AGP / Kotlin / Compose / AndroidX 的大版本与次版本往往需要整批迁移与设备验证，
-    # 不自动开 PR；补丁版本仍会检查。
-    ignore:
-      - dependency-name: "*"
-        update-types:
-          - "version-update:semver-major"
-          - "version-update:semver-minor"
