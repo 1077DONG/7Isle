@@ -163,7 +163,7 @@ dependencies {
     // 看着像多余（MainActivity 是 ComponentActivity，不用 AppCompat），
     // 但 themes.xml 里两个主题都继承 Theme.AppCompat.*，
     // 去掉就得重做主题体系（含日夜切换和扫码界面样式），只省几十 KB，不划算，保留。
-    implementation("androidx.appcompat:appcompat:1.7.0")
+    implementation("androidx.appcompat:appcompat:1.8.0")
 
     val composeBom = platform("androidx.compose:compose-bom:2024.10.01")
     implementation(composeBom)
