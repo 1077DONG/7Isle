@@ -28,8 +28,8 @@ val releaseSigningRequested: Boolean =
         ?.equals("true", ignoreCase = true) == true
 
 val releaseSigningPropertiesFile: File = rootProject.file(
-    providers.gradleProperty("qhdSigningProperties").orNull
-        ?: providers.environmentVariable("QHD_SIGNING_PROPERTIES").orNull
+    providers.gradleProperty("qhdSigningProperties").orNull?.takeIf { it.isNotBlank() }
+        ?: providers.environmentVariable("QHD_SIGNING_PROPERTIES").orNull?.takeIf { it.isNotBlank() }
         ?: "keystore/keystore.properties"
 )
 
