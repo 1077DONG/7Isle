@@ -1,0 +1,80 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+# 只读权限即可：CI 不发布 Release、不提交代码、不读取任何签名或站点凭据。
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    name: 离线测试与构建
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      # 明确清空所有真实站点/签名入口：本工作流只跑离线核心单测并构建未签名包。
+      QHD_TEST_COOKIE: ""
+      QHD_ALLOW_REAL_POST: ""
+      QHD_RELEASE_SIGNING: ""
+      QHD_SIGNING_PROPERTIES: ""
+    steps:
+      - name: 检出源码
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: 验证 Gradle Wrapper
+        uses: gradle/actions/wrapper-validation@v6.5.0
+
+      - name: 设置 JDK 17
+        uses: actions/setup-java@v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: 设置 Android SDK
+        uses: android-actions/setup-android@v4.0.4
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+          accept-android-sdk-licenses: true
+
+      - name: 设置 Gradle 缓存
+        uses: gradle/actions/setup-gradle@v6.5.0
+
+      - name: 离线核心单测并构建 Debug 与未签名 Release
+        working-directory: qihaodao-android
+        run: |
+          chmod +x ./gradlew
+          ./gradlew --no-daemon --stacktrace --console=plain \
+            testDebugUnitTest --tests "com.qihaodao.xdnmb.CoreLogicTest" \
+            assembleDebug assembleRelease
+
+      - name: 收集测试报告与构建产物
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p ci-artifacts/test-report ci-artifacts/apk
+          report="$HOME/.qhd-build/app/reports/tests/testDebugUnitTest"
+          if [ -d "$report" ]; then cp -R "$report/." ci-artifacts/test-report/; fi
+          cp "$HOME/.qhd-build/app/test-results/testDebugUnitTest/"TEST-*.xml ci-artifacts/ 2>/dev/null || true
+          cp "$HOME/.qhd-build/app/outputs/apk/debug/app-debug.apk" ci-artifacts/apk/ 2>/dev/null || true
+          cp "$HOME/.qhd-build/app/outputs/apk/release/app-release-unsigned.apk" ci-artifacts/apk/ 2>/dev/null || true
+          ls -la ci-artifacts ci-artifacts/apk || true
+
+      - name: 上传测试报告与 APK
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: 7isle-ci-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ci-artifacts/
+          if-no-files-found: warn
+          retention-days: 7

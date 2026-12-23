@@ -13,7 +13,7 @@ plugins {
  * - 不传开关：release 不配置签名，产物是 app-release-unsigned.apk；
  *   不读取 keystore.properties，也不需要或内置任何密码。
  * - 签名构建：传入 `-PqhdReleaseSigning=true`（或环境变量
- *   QHD_RELEASE_SIGNING=1），默认读取 `keystore/keystore.properties`。
+ *   QHD_RELEASE_SIGNING=true），默认读取 `keystore/keystore.properties`。
  *   也可以用 `-PqhdSigningProperties=<路径>` 或环境变量 QHD_SIGNING_PROPERTIES
  *   指向其他位置的本地配置。storeFile / storePassword / keyAlias / keyPassword
  *   均必填，storeFile 相对路径按工程根解析；缺文件、缺字段或 keystore 不存在时
@@ -36,7 +36,7 @@ val releaseSigningPropertiesFile: File = rootProject.file(
 val releaseKeystoreProperties: Properties? = if (releaseSigningRequested) {
     val f: File = releaseSigningPropertiesFile
     require(f.isFile) {
-        "已启用发布签名（-PqhdReleaseSigning=true / QHD_RELEASE_SIGNING=1），但找不到签名配置：${f.path}。" +
+        "已启用发布签名（-PqhdReleaseSigning=true / QHD_RELEASE_SIGNING=true），但找不到签名配置：${f.path}。" +
             "公开构建请去掉该开关，即得到未签名 release；" +
             "官方发布请确认本机 keystore/keystore.properties 存在；自签请按 README 准备本地签名配置。"
     }

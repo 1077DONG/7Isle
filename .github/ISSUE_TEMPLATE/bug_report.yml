@@ -1,0 +1,82 @@
+name: 问题反馈
+description: 应用出现异常、显示错误，或行为与说明不一致时使用。
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈。提交前请先搜索现有 Issue；**不要粘贴真实饼干、Cookie、备份、keystore、密码或未打码的敏感截图**。
+        安全漏洞或凭据泄露请不要开公开 Issue，改用 [Security 页面](https://github.com/1077DONG/7Isle/security) 的私密报告方式。
+  - type: checkboxes
+    id: preflight
+    attributes:
+      label: 提交前确认
+      options:
+        - label: 我已搜索现有 Issue，未找到相同问题
+          required: true
+        - label: 我已从复现材料和截图中移除真实饼干、密钥与个人敏感信息
+          required: true
+        - label: 这不是安全漏洞、凭据泄露或要求解封、删帖的站点账号问题
+          required: true
+  - type: input
+    id: version
+    attributes:
+      label: 应用版本
+      description: 见「我的 → 关于七号岛」；自行构建请填写版本或提交号。
+      placeholder: "例如 1.3.21"
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: 安装来源
+      options:
+        - GitHub Releases 正式版
+        - 自行从源码构建
+        - 其他（请在补充说明里写明）
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: 设备与系统
+      description: 机型、Android 版本、屏幕方向或窗口状态（单栏 / 双栏、是否分屏）。
+      placeholder: "例如 平板横屏双栏 / Android 14 / 1920×1200"
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      description: 请写出从打开应用到出现问题的操作顺序；能稳定复现或只出现一次都请说明。
+      placeholder: "1. …\n2. …\n3. …"
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: 实际结果
+      placeholder: 看到了什么？是否有错误提示、闪退或界面错位？
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 期望结果
+      placeholder: 您认为按说明或旧版应有的结果。
+    validations:
+      required: true
+  - type: textarea
+    id: extra
+    attributes:
+      label: 日志、截图或补充信息（可选）
+      description: 请先去掉饼干、用户身份、备份内容与个人隐私；可用应用内「导出崩溃记录」并检查后附上。
+      render: text
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: 隐私确认
+      options:
+        - label: 我理解 Issue 是公开的，并已检查附件不含敏感信息
+          required: true

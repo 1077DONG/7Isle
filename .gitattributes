@@ -1,0 +1,17 @@
+# 源代码统一按文本处理；Windows 批处理保持 CRLF 方便双击与 cmd 调用。
+* text=auto
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# 二进制文件不做换行转换与文本 diff。
+*.jar binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.gif binary
+*.ico binary
+*.apk binary
+*.aab binary
+*.jks binary
+*.keystore binary

@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 安全漏洞或饼干泄露（私密）
+    url: https://github.com/1077DONG/7Isle/security
+    about: 请勿在公开 Issue 中粘贴漏洞细节、真实饼干、备份或密钥；请先查看 Security 页面。
+  - name: 下载正式版与更新说明
+    url: https://github.com/1077DONG/7Isle/releases
+    about: 查看维护者签名的正式版 APK、SHA-256 与历史版本。
+  - name: 先读 README
+    url: https://github.com/1077DONG/7Isle/blob/main/README.md
+    about: 功能说明、自行构建方法与公开边界都写在 README 中。

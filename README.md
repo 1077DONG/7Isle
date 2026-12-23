@@ -1,5 +1,7 @@
 # 七号岛
 
+[![CI](https://github.com/1077DONG/7Isle/actions/workflows/ci.yml/badge.svg)](https://github.com/1077DONG/7Isle/actions/workflows/ci.yml)
+
 **为平板横屏双栏而作的 X 岛揭示板第三方 Android 客户端。**
 
 七号岛是 X 岛揭示板（[www.nmbxd1.com](https://www.nmbxd1.com)）的非官方 Android 客户端。它把平板横屏的双栏阅读当作第一场景，同时照顾手机单栏和不同宽度的窗口：左栏浏览串列表，右栏读正文；订阅、看图、发串、回应和本地备份都围绕这套体验展开。
@@ -126,7 +128,7 @@
 - JDK 17
 - Android SDK：Platform 35、Build-Tools 35.0.0（`compileSdk = 35`）
 - Gradle 8.10.2（Android Gradle Plugin 8.7.3、Kotlin 2.0.21）
-- 仓库**没有提交 Gradle Wrapper**，请使用本机 Gradle 8.10.x 或 Android Studio 自带的 Gradle；如需 wrapper，可联网后在 `qihaodao-android/` 下执行 `gradle wrapper --gradle-version 8.10.2` 自行生成。
+- 仓库自带 Gradle Wrapper（Gradle 8.10.2），无需预先安装 Gradle；也能用本机 Gradle 8.10.x 或 Android Studio 自带的 Gradle。首次运行 Wrapper 需要联网下载对应发行包，之后使用本地缓存。
 - 公开仓库不包含维护者的本地发布脚本；直接使用下面的 Gradle 命令构建与测试即可。
 
 在 `qihaodao-android/local.properties` 写入 `sdk.dir=<Android SDK 的绝对路径>`，或设置 `ANDROID_HOME` / `ANDROID_SDK_ROOT`。`local.properties` 已被 `.gitignore` 排除。
@@ -139,10 +141,12 @@
 cd qihaodao-android
 export JAVA_HOME=/path/to/jdk-17          # Windows 示例：C:\path\to\jdk-17
 
-gradle testDebugUnitTest --tests "com.qihaodao.xdnmb.CoreLogicTest"  # 离线核心测试
-gradle assembleDebug                         # debug APK
-gradle assembleRelease                       # release APK；默认未签名
+./gradlew testDebugUnitTest --tests "com.qihaodao.xdnmb.CoreLogicTest"  # 离线核心测试
+./gradlew assembleDebug                         # debug APK
+./gradlew assembleRelease                       # release APK；默认未签名
 ```
+
+Windows PowerShell / cmd 中把 `./gradlew` 换成 `.\gradlew.bat`。也可以在仓库根目录直接运行集成检查：`bash scripts/check.sh`（Windows：`.\scripts\check.ps1`），它会执行离线核心测试并构建 Debug 与未签名 Release。
 
 产物位置（`app/build.gradle.kts` 把构建目录固定到了 `~/.qhd-build/app`，不在工程目录内）：
 
@@ -154,24 +158,36 @@ gradle assembleRelease                       # release APK；默认未签名
 
 想彻底清理时，删除 `~/.qhd-build/app` 即可。
 
+### 持续集成（CI）与本地检查
+
+公开仓在向 `main` 推送、向 `main` 提交 Pull Request 以及手动触发时运行 [`.github/workflows/ci.yml`](.github/workflows/ci.yml)：
+
+- 校验仓库自带的 Gradle Wrapper，使用 JDK 17、Android SDK Platform 35 与 Build-Tools 35.0.0；
+- 只执行离线的 `CoreLogicTest`，随后运行 `assembleDebug` 与 `assembleRelease`（默认**未签名**）；
+- 将测试报告、Debug APK 与未签名 Release APK 作为 Actions 构建产物保留 7 天；这些 APK 仅用于验证构建，不是维护者签名的正式发布包；
+- 不设置 `QHD_TEST_COOKIE`、`QHD_ALLOW_REAL_POST`、签名密码或任何站点凭据，不运行 `LiveApiTest` / `RealPostTest`，也不创建 Release 或写入仓库。
+
+贡献者可在本机用 `bash scripts/check.sh` 或 `.\scripts\check.ps1` 运行同一组检查。Dependabot 每周检查 GitHub Actions 与 Gradle 依赖；其 PR 同样必须通过 CI。贡献与反馈约定见 [`CONTRIBUTING.md`](CONTRIBUTING.md)，安全问题见 [`SECURITY.md`](SECURITY.md)。
+
 ### 离线测试与真实站点边界
 
 - `CoreLogicTest`：纯本地逻辑，不联网，是公开 CI 与贡献前应跑的部分：
 
   ```bash
-  gradle testDebugUnitTest --tests "com.qihaodao.xdnmb.CoreLogicTest"
+  ./gradlew testDebugUnitTest --tests "com.qihaodao.xdnmb.CoreLogicTest"
   ```
 
-- 直接运行 `gradle testDebugUnitTest` 还包括联网用例：`LiveApiTest` 会向真实站点发只读请求；`RealPostTest` 只有在同时设置 `QHD_ALLOW_REAL_POST=1` 与 `QHD_TEST_COOKIE` 时才会执行，并且只允许向源码中写死的、已获明确授权的专用测试串发一条带时间标记的回复，不会新建串或向其他串发帖。**公开 CI 不要设置 `QHD_TEST_COOKIE`、`QHD_ALLOW_REAL_POST` 或真实饼干**；不要运行联网用例，也不要提交任何真实饼干。
+- 直接运行 `./gradlew testDebugUnitTest` 还包括联网用例：`LiveApiTest` 会向真实站点发只读请求；`RealPostTest` 只有在同时设置 `QHD_ALLOW_REAL_POST=1` 与 `QHD_TEST_COOKIE` 时才会执行，并且只允许向源码中写死的、已获明确授权的专用测试串发一条带时间标记的回复，不会新建串或向其他串发帖。**公开 CI 与贡献测试不要设置 `QHD_TEST_COOKIE`、`QHD_ALLOW_REAL_POST` 或真实饼干**；不要运行联网用例，也不要提交任何真实饼干。
 - 请不要对站点做批量抓取、压力测试或自动化发帖；本项目默认不提供自动发帖或轮询。
 
 ### 签名自己的构建
 
-公开仓库不包含发布私钥与密码，默认 `gradle assembleRelease` 产出未签名 APK，不需要任何私钥。要用自己的证书签名：
+公开仓库不包含发布私钥与密码，默认 `./gradlew assembleRelease` 产出未签名 APK，不需要任何私钥。要用自己的证书签名：
 
 1. 生成自己的 keystore（示例；请换成自己的路径与强密码，并妥善备份）：
 
    ```bash
+   mkdir -p qihaodao-android/keystore
    keytool -genkeypair -v -keystore qihaodao-android/keystore/my-release.jks \
      -alias mykey -keyalg RSA -keysize 2048 -validity 10000
    ```
@@ -191,11 +207,11 @@ gradle assembleRelease                       # release APK；默认未签名
 
    ```bash
    cd qihaodao-android
-   gradle assembleRelease -PqhdReleaseSigning=true
+   ./gradlew assembleRelease -PqhdReleaseSigning=true
    # 产物：~/.qhd-build/app/outputs/apk/release/app-release.apk
    ```
 
-   也可以用 `-PqhdSigningProperties=/absolute/path/to/keystore.properties`，或环境变量 `QHD_RELEASE_SIGNING=1` + `QHD_SIGNING_PROPERTIES=<路径>` 指向其他位置的本地配置。开关未开启时 Gradle **不会读取** `keystore.properties`。开启后若配置缺失、字段为空或 keystore 不存在，构建会直接失败，不会回落到任何默认密码。
+   也可以用 `-PqhdSigningProperties=/absolute/path/to/keystore.properties`，或环境变量 `QHD_RELEASE_SIGNING=true` + `QHD_SIGNING_PROPERTIES=<路径>` 指向其他位置的本地配置。开关未开启时 Gradle **不会读取** `keystore.properties`。开启后若配置缺失、字段为空或 keystore 不存在，构建会直接失败，不会回落到任何默认密码。
 
 **维护者正式发布**：维护者在本机用私有签名配置显式开启签名构建正式版，沿用上方的发布证书并校验指纹。`keystore/` 与 `keystore.properties` 只留在维护者本机，绝不进入仓库。
 
@@ -234,8 +250,8 @@ gradle assembleRelease                       # release APK；默认未签名
 
 ## 反馈与安全
 
-- 问题反馈与功能建议：请通过项目的 [GitHub Issues](https://github.com/1077DONG/7Isle/issues) 提交。当前只以 Issues 接收反馈，不征集 PR，也不承诺响应时限。提交前请去掉真实饼干、Cookie、keystore、密码、备份内容与未打码的日志或截图。
-- 安全漏洞或凭据泄露：请优先使用仓库的[私密漏洞报告](https://github.com/1077DONG/7Isle/security/advisories/new)（Security → Report a vulnerability），不要公开披露可利用细节或真实凭据。提供复现时也不要附上仍有效的真实饼干。
+- 问题反馈与功能建议：请先读 [`CONTRIBUTING.md`](CONTRIBUTING.md)，再通过项目的 [GitHub Issues](https://github.com/1077DONG/7Isle/issues) 提交。当前只以 Issues 接收反馈，不征集 PR，也不承诺响应时限。提交前请去掉真实饼干、Cookie、keystore、密码、备份内容与未打码的日志或截图。
+- 安全漏洞或凭据泄露：请先读 [`SECURITY.md`](SECURITY.md)，优先使用仓库的[私密漏洞报告](https://github.com/1077DONG/7Isle/security/advisories/new)（Security → Report a vulnerability），不要公开披露可利用细节或真实凭据。提供复现时也不要附上仍有效的真实饼干。
 - 若怀疑自己的饼干已泄露：请尽快在站点侧更换或作废饼干，并清理本机备份中的旧值。
 
 ## 许可证与致谢
@@ -251,5 +267,8 @@ gradle assembleRelease                       # release APK；默认未签名
 |---|---|
 | `qihaodao-android/` | Android 工程：`app/src/main` 为应用源码与资源，`app/src/test` 为单元测试 |
 | `LICENSE` / `NOTICE` | 许可证与第三方组件、素材说明 |
+| `.github/` | CI 工作流、Issue / PR 模板与 Dependabot 配置 |
+| `scripts/` | 贡献者本地检查脚本（离线核心测试 + 构建） |
+| `CONTRIBUTING.md` / `SECURITY.md` | 贡献与反馈指南、私密安全报告说明 |
 
 本仓库**不包含**发布签名（`keystore/`、`keystore.properties`）、内部文档、历史交付与构建产物。
