@@ -21,8 +21,10 @@ updates:
     open-pull-requests-limit: 3
     commit-message:
       prefix: "deps"
-    # AGP / Kotlin / Compose 的大版本往往需要整批迁移与真机验证，不自动开 PR；补丁与次版本仍会检查。
+    # AGP / Kotlin / Compose / AndroidX 的大版本与次版本往往需要整批迁移与设备验证，
+    # 不自动开 PR；补丁版本仍会检查。
     ignore:
       - dependency-name: "*"
         update-types:
           - "version-update:semver-major"
+          - "version-update:semver-minor"
