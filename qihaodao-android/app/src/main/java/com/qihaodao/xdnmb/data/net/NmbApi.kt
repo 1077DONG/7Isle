@@ -9,7 +9,12 @@ import com.qihaodao.xdnmb.data.model.PostDto
 import com.qihaodao.xdnmb.data.model.ThreadDto
 import com.qihaodao.xdnmb.data.model.TimelineDto
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.InternalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -22,12 +27,16 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.decodeFromJsonElement
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
+import okhttp3.Call
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
+import java.io.File
 import java.io.IOException
+import java.util.concurrent.atomic.AtomicReference
 import java.util.concurrent.TimeUnit
 
 /** 每页回复数固定 19 条（第 1 页为楼主 + 19 条回复）。 */
@@ -56,6 +65,30 @@ data class NoticeDto(
     val date: Long = 0L,
     val enable: Boolean = false,
 )
+
+/**
+ * GitHub 公开文本 / API 的拉取结果（1.3.22）。
+ *
+ * status 为 0 表示传输层失败（离线、DNS、超时）；非 0 才表示拿到了 HTTP 状态。
+ * App 只在 status != 0 且清单不可用时才尝试 API 兜底，避免网络断开时连打两次。
+ */
+data class PublicTextResponse(
+    val status: Int,
+    val body: String?,
+)
+
+/**
+ * 更新相关请求的允许主机（1.3.23）：
+ * GitHub 发布页面 / API 及 GitHub 的 Release 附件重定向域名（*.githubusercontent.com）。
+ * 不把清单或重定向里的任意主机当成可下载来源。
+ */
+internal fun isAllowedUpdateHost(host: String): Boolean {
+    val h = host.lowercase()
+    return h == "github.com" || h == "api.github.com" || h.endsWith(".githubusercontent.com")
+}
+
+private const val MAX_UPDATE_REDIRECTS = 5
+private val UPDATE_REDIRECT_CODES = setOf(301, 302, 303, 307, 308)
 
 /**
  * 版规抓取结果。
@@ -216,6 +249,29 @@ class NmbApi(
         .writeTimeout(60, TimeUnit.SECONDS)
         .callTimeout(80, TimeUnit.SECONDS)
         .retryOnConnectionFailure(true)
+        .build()
+
+    /**
+     * 更新元信息专用客户端（1.3.22）：单次检查最多两次请求，超时短、不重试；
+     * 不携带站点饼干，也不参与站点域名 / 镜像探测。
+     */
+    private val updateMetaClient = OkHttpClient.Builder()
+        .connectTimeout(6, TimeUnit.SECONDS)
+        .readTimeout(8, TimeUnit.SECONDS)
+        .callTimeout(12, TimeUnit.SECONDS)
+        .retryOnConnectionFailure(false)
+        .followRedirects(false)
+        .followSslRedirects(false)
+        .build()
+
+    /** 应用内更新包下载专用客户端：只连 GitHub，不重试、不带任何凭据。 */
+    private val updateDownloadClient = OkHttpClient.Builder()
+        .connectTimeout(8, TimeUnit.SECONDS)
+        .readTimeout(30, TimeUnit.SECONDS)
+        .callTimeout(180, TimeUnit.SECONDS)
+        .retryOnConnectionFailure(false)
+        .followRedirects(false)
+        .followSslRedirects(false)
         .build()
 
     private val backupMutex = Mutex()
@@ -843,6 +899,178 @@ class NmbApi(
             val body = response.use { it.body?.string().orEmpty() }
             throwIfServerError(body, response.code)
             if (body.trim().startsWith("[")) "连接正常" else "返回内容异常"
+        }
+    }
+
+    // ------------------------------------------------------- 公开更新信息（1.3.22）
+
+    /**
+     * 读取 GitHub 的公开文本（Release 清单 / API / `.sha256` 附件）。
+     *
+     * 只允许 HTTPS；请求不带站点饼干与任何 Token。失败返回 status=0，不抛异常、不重试。
+     */
+    @OptIn(InternalCoroutinesApi::class)
+    suspend fun fetchPublicText(url: String, githubApi: Boolean = false): PublicTextResponse =
+        withContext(Dispatchers.IO) {
+            val job = currentCoroutineContext()[Job]
+            val activeCall = AtomicReference<Call?>(null)
+            val cancelHandle = job?.invokeOnCompletion(onCancelling = true) { activeCall.get()?.cancel() }
+            try {
+                var currentUrl = url
+                var hops = 0
+                var result = PublicTextResponse(0, null)
+                while (true) {
+                    val parsed = currentUrl.toHttpUrlOrNull() ?: break
+                    if (parsed.scheme != "https" || !isAllowedUpdateHost(parsed.host)) break
+                    val builder = Request.Builder()
+                        .url(parsed)
+                        .header("User-Agent", "7Isle/${BuildConfig.VERSION_NAME} (Android)")
+                        .header("Accept", if (githubApi) "application/vnd.github+json" else "*/*")
+                    if (githubApi) builder.header("X-GitHub-Api-Version", "2022-11-28")
+                    val call = updateMetaClient.newCall(builder.get().build())
+                    activeCall.set(call)
+                    ensureActive()
+                    var nextUrl: String? = null
+                    call.execute().use { resp ->
+                        if (resp.code in UPDATE_REDIRECT_CODES) {
+                            if (hops >= MAX_UPDATE_REDIRECTS) {
+                                result = PublicTextResponse(0, null)
+                            } else {
+                                val location = resp.header("Location")
+                                val target = location?.let { resp.request.url.resolve(it) }
+                                if (target == null || target.scheme != "https" || !isAllowedUpdateHost(target.host)) {
+                                    result = PublicTextResponse(0, null)
+                                } else {
+                                    nextUrl = target.toString()
+                                }
+                            }
+                        } else if (!resp.isSuccessful) {
+                            result = PublicTextResponse(resp.code, null)
+                        } else {
+                            // 清单/API 很小，只读前 256 KB，免得异常大响应吃内存。
+                            result = PublicTextResponse(resp.code, resp.peekBody(256L * 1024).string())
+                        }
+                    }
+                    activeCall.set(null)
+                    if (nextUrl != null) {
+                        currentUrl = nextUrl!!
+                        hops += 1
+                        continue
+                    }
+                    break
+                }
+                result
+            } catch (e: CancellationException) {
+                activeCall.get()?.cancel()
+                throw e
+            } catch (_: Exception) {
+                PublicTextResponse(0, null)
+            } finally {
+                cancelHandle?.dispose()
+                activeCall.set(null)
+            }
+        }
+
+    /**
+     * 流式下载更新 APK 到 [dest]。失败或取消时删除半成品；不自动重试。
+     * 1.3.23：逐跳校验重定向（只允许 HTTPS GitHub / *.githubusercontent.com），
+     * 并强制 [maxBytes] 硬上限（调用方传清单 size，绝不能超过清单大小）。
+     * 进度回调在 IO 线程上触发，调用方负责切回主线程更新界面。
+     */
+    @OptIn(InternalCoroutinesApi::class)
+    suspend fun downloadPublicUpdate(
+        url: String,
+        dest: File,
+        maxBytes: Long,
+        onProgress: (done: Long, total: Long?) -> Unit,
+    ): Long = withContext(Dispatchers.IO) {
+        require(maxBytes in 1..(200L * 1024 * 1024)) { "更新包大小上限不合法" }
+        val job = currentCoroutineContext()[Job]
+        val activeCall = AtomicReference<Call?>(null)
+        // 取消时立即 call.cancel()，让阻塞在 input.read 的旧 IO 线程尽快退出（1.3.23）。
+        // onCancelling=true 才能在 Job 进入 Cancelling 时马上触发，而不是等它真正完成。
+        val cancelHandle = job?.invokeOnCompletion(onCancelling = true) { activeCall.get()?.cancel() }
+        try {
+            var currentUrl = url
+            var hops = 0
+            var result = -1L
+            while (true) {
+                ensureActive()
+                val parsed = currentUrl.toHttpUrlOrNull() ?: throw IOException("更新地址无效")
+                if (parsed.scheme != "https" || !isAllowedUpdateHost(parsed.host)) {
+                    throw IOException("更新地址不在允许的 GitHub 主机")
+                }
+                val request = Request.Builder()
+                    .url(parsed)
+                    .header("User-Agent", "7Isle/${BuildConfig.VERSION_NAME} (Android)")
+                    .get()
+                    .build()
+                val call = updateDownloadClient.newCall(request)
+                activeCall.set(call)
+                ensureActive()
+                var nextUrl: String? = null
+                var downloaded = -1L
+                call.execute().use { resp ->
+                    if (resp.code in UPDATE_REDIRECT_CODES) {
+                        if (hops >= MAX_UPDATE_REDIRECTS) throw IOException("更新下载重定向次数过多")
+                        val location = resp.header("Location") ?: throw IOException("重定向缺少 Location")
+                        val target = resp.request.url.resolve(location)
+                            ?: throw IOException("重定向地址无效")
+                        if (target.scheme != "https" || !isAllowedUpdateHost(target.host)) {
+                            throw IOException("更新下载重定向到不允许的地址")
+                        }
+                        nextUrl = target.toString()
+                    } else {
+                        if (!resp.isSuccessful) throw IOException("HTTP ${resp.code}")
+                        val body = resp.body ?: throw IOException("响应为空")
+                        val contentLength = body.contentLength()
+                        if (contentLength > maxBytes) throw IOException("更新包超过允许大小")
+                        val total = contentLength.takeIf { it > 0L }
+                        dest.parentFile?.mkdirs()
+                        var done = 0L
+                        var lastReport = 0L
+                        body.byteStream().use { input ->
+                            dest.outputStream().use { output ->
+                                val buf = ByteArray(16 * 1024)
+                                while (true) {
+                                    ensureActive()
+                                    val n = input.read(buf)
+                                    if (n < 0) break
+                                    if (done + n > maxBytes) throw IOException("更新包超过允许大小")
+                                    output.write(buf, 0, n)
+                                    done += n
+                                    if (done - lastReport >= 64L * 1024) {
+                                        lastReport = done
+                                        onProgress(done, total)
+                                    }
+                                }
+                                output.flush()
+                            }
+                        }
+                        onProgress(done, total)
+                        downloaded = done
+                    }
+                }
+                activeCall.set(null)
+                if (nextUrl != null) {
+                    currentUrl = nextUrl!!
+                    hops += 1
+                    continue
+                }
+                result = downloaded
+                break
+            }
+            result
+        } catch (e: CancellationException) {
+            activeCall.get()?.cancel()
+            dest.delete()
+            throw e
+        } catch (t: Throwable) {
+            dest.delete()
+            throw t
+        } finally {
+            cancelHandle?.dispose()
+            activeCall.set(null)
         }
     }
 

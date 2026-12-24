@@ -205,8 +205,8 @@ fun ThreadDetailScreen(
 
     // 「回到上次读到的位置」：必须在记阅读位置之前跑，先把 restoring 立起来，
     // 免得恢复过程中的一次「最上面一楼」被当成用户读到的位置写回去。
-    LaunchedEffect(route.tid) {
-        vm.open(route.tid, 1, route.forumName)
+    LaunchedEffect(route.tid, route.openLatest) {
+        vm.open(route.tid, 1, route.forumName, openLatest = route.openLatest)
         vm.refreshBlockedCookies()
     }
 
@@ -429,10 +429,32 @@ fun ThreadDetailScreen(
 
     // 1.3.21 按用户要求：关闭「发送前选择饼干」时恢复旧的内联选择，默认顺序同旧版。
     var replyCookieId by remember { mutableStateOf<String?>(null) }
+    // 区分“外部写入的新 lastPost”和上一次同步值：本页刚手动选 C 后，clearAttempt 触发的
+    // effect 重算不能被尚未写回的旧 lastPost A 覆盖（1.3.24 反向同步补充）。
+    var observedLastPostCookieId by remember { mutableStateOf(lastPostCookieId) }
     var showCookiePicker by remember { mutableStateOf(false) }
-    LaunchedEffect(allCookies, activeRead, lastPostCookieId) {
-        if (replyCookieId == null || allCookies.none { it.id == replyCookieId }) {
-            replyCookieId = defaultSendCookieId(allCookies, lastPostCookieId, activeRead?.id)
+    LaunchedEffect(
+        allCookies,
+        activeRead,
+        lastPostCookieId,
+        replySend.session.confirmed?.id,
+        replySend.session.failedAttempt,
+    ) {
+        val lastPostChanged = lastPostCookieId != observedLastPostCookieId
+        observedLastPostCookieId = lastPostCookieId
+        val confirmed = replySend.session.confirmed?.id
+            ?.takeIf { id -> allCookies.any { it.id == id } }
+        val last = lastPostCookieId?.takeIf { id -> allCookies.any { it.id == id } }
+        val current = replyCookieId?.takeIf { id -> allCookies.any { it.id == id } }
+        replyCookieId = when {
+            // 失败待重试：已确认的饼干优先，不能被「上次发帖使用」改掉。
+            replySend.session.failedAttempt && confirmed != null -> confirmed
+            // 另一入口（短回应 / 长编辑器）选了新饼干：跟随最新的 lastPostCookieId（P2-7）。
+            lastPostChanged && last != null -> last
+            // 本页刚手动选中的 C：即使 lastPost 尚未异步写回，也保持当前选择。
+            current != null -> current
+            last != null -> last
+            else -> defaultSendCookieId(allCookies, lastPostCookieId, activeRead?.id)
         }
     }
     LaunchedEffect(chooseCookieBeforeSend) {
@@ -451,8 +473,16 @@ fun ThreadDetailScreen(
         replySend.session = replySend.session.cookiesChanged(allCookies)
     }
     // 开启时确认弹层里选了哪块就是哪块；关闭时内联选择器显示实际会用 / 已确认的那块。
-    val effectiveReplyCookieId = replySend.session.confirmed?.id
-        ?.takeIf { id -> allCookies.any { it.id == id } } ?: replyCookieId
+    val confirmedReplyCookieId = replySend.session.confirmed?.id
+        ?.takeIf { id -> allCookies.any { it.id == id } }
+    // 只有「失败待重试」才优先已确认的饼干；成功后 confirmed 可能还是旧值，
+    // 非失败态必须以最新 lastPost / 当前内联选择为准，否则短回应会继续用旧饼干
+    // 并把全局 lastPost 写回旧值（1.3.24 审核 P2-1）。
+    val effectiveReplyCookieId = com.qihaodao.xdnmb.ui.common.effectiveInlineCookieId(
+        failedAttempt = replySend.session.failedAttempt,
+        confirmedId = confirmedReplyCookieId,
+        inlineId = replyCookieId,
+    )
     val replyCookie = allCookies.firstOrNull { it.id == effectiveReplyCookieId }
 
     LaunchedEffect(vm.toast) {

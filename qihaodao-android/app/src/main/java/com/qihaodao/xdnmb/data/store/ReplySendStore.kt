@@ -21,6 +21,14 @@ data class ReplySendPayload(
 )
 
 /**
+ * 1.3.23 审核 P2-8：回复首次打开长编辑器时会把空白名字自动回填为默认名字；
+ * 短回应失败快照里记录的还是回退值「无名氏」。自动回填不是用户编辑，同一次失败尝试的
+ * payload 名字要同步成实际将提交的默认名字，既不清掉已确认饼干，也不让重试时误判内容已改。
+ */
+fun ReplySendPayload.withAutoFilledName(defaultName: String): ReplySendPayload =
+    if (name == "无名氏" && defaultName.isNotBlank()) copy(name = defaultName) else this
+
+/**
  * 一个串的回复发送尝试状态（只在本次运行内有效，不落盘）。
  *
  * 必须按 tid 存在 AppContainer，而不是各入口自己的 remember / ViewModel：

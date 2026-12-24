@@ -24,7 +24,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material3.Icon
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.SegmentedButton
@@ -82,6 +84,8 @@ fun SettingsScreen(
     onNavigate: (Route) -> Unit,
     onOpenLibrary: (LibraryTab) -> Unit,
     onToast: (String) -> Unit,
+    checkingUpdate: Boolean = false,
+    onCheckUpdate: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val scope = rememberCoroutineScope()
@@ -515,6 +519,27 @@ fun SettingsScreen(
                 )
                 Spacer(Modifier.height(12.dp))
                 InfoRow("版本", BuildConfig.VERSION_NAME)
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = onCheckUpdate,
+                    enabled = !checkingUpdate,
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                        horizontal = 12.dp,
+                        vertical = 6.dp,
+                    ),
+                ) {
+                    if (checkingUpdate) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(14.dp),
+                            strokeWidth = 2.dp,
+                        )
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    Text(
+                        if (checkingUpdate) "正在检查更新…" else "检查更新",
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                }
                 Spacer(Modifier.height(6.dp))
                 InfoRow("开发", "1077DONG")
                 Spacer(Modifier.height(6.dp))

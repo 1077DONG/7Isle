@@ -74,8 +74,8 @@ android {
         applicationId = "com.qihaodao.xdnmb"
         minSdk = 24
         targetSdk = 35
-        versionCode = 101
-        versionName = "1.3.21"
+        versionCode = 107
+        versionName = "1.3.27"
         resourceConfigurations += listOf("zh", "en")
     }
 

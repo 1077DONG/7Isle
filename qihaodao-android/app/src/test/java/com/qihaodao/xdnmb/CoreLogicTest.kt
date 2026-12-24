@@ -83,6 +83,19 @@ import com.qihaodao.xdnmb.ui.common.stillValid
 import com.qihaodao.xdnmb.ui.common.localNowText
 import com.qihaodao.xdnmb.ui.common.Report
 import com.qihaodao.xdnmb.ui.common.UpdateWatch
+import com.qihaodao.xdnmb.ui.common.UpdateAnnouncement
+import com.qihaodao.xdnmb.ui.common.UpdateCenter
+import com.qihaodao.xdnmb.ui.common.UpdateInstall
+import com.qihaodao.xdnmb.ui.common.UpdateNotifiedVersion
+import com.qihaodao.xdnmb.ui.common.UpdatePromptKind
+import com.qihaodao.xdnmb.ui.common.UpdateRelease
+import com.qihaodao.xdnmb.ui.common.UpdateReleaseSource
+import com.qihaodao.xdnmb.ui.common.PendingUpdateInstall
+import com.qihaodao.xdnmb.ui.common.VersionMarker
+import com.qihaodao.xdnmb.ui.common.syncedInlineCookieId
+import com.qihaodao.xdnmb.ui.common.effectiveInlineCookieId
+import com.qihaodao.xdnmb.data.net.isAllowedUpdateHost
+import com.qihaodao.xdnmb.data.store.withAutoFilledName
 import com.qihaodao.xdnmb.ui.content.LinkAction
 import com.qihaodao.xdnmb.ui.content.parsePostContent
 import com.qihaodao.xdnmb.ui.screens.GROUP_ALL
@@ -189,6 +202,8 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import java.io.File
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 
 /** 纯逻辑测试：不依赖网络与设备。 */
 class CoreLogicTest {
@@ -1688,6 +1703,16 @@ class CoreLogicTest {
         val picked = UpdateWatch.pickAnnouncements(posts)
         assertEquals(3, picked.size)
         assertEquals(listOf(2L, 4L, 6L), picked.map { it.id })
+        // 1.3.24 审核 P1：每页第一条全站 Tips（id=9999999, admin=1）绝不能当管理员公告
+        val tips = PostDto(id = 9999999L, content = "Tips 官博提示", userHash = "Tips", admin = true)
+        assertTrue(UpdateWatch.pickAnnouncements(listOf(tips)).isEmpty())
+        val real = PostDto(id = 123L, content = "真正的公告", userHash = "wwss6al")
+        assertEquals(listOf(123L), UpdateWatch.pickAnnouncements(listOf(tips, real)).map { it.id })
+        // 白名单者也不能冒充 Tips id
+        assertEquals(
+            emptyList<Long>(),
+            UpdateWatch.pickAnnouncements(listOf(tips.copy(userHash = "wwss6al"))).map { it.id },
+        )
     }
 
     @Test
@@ -4565,6 +4590,12 @@ class CoreLogicTest {
         val cookie = textOf("post_cookie_choose")
         assertTrue(cookie.contains("发送前选择饼干") && cookie.contains("用这块发送"))
         assertTrue("关闭询问时应说明内联选择仍在", cookie.contains("关闭时") && cookie.contains("发送框里仍保留"))
+        // 新版本检测与公告（1.3.22）
+        val update = textOf("data_update")
+        assertTrue(
+            update.contains("应用内下载") && update.contains("发布串") &&
+                update.contains("同一版本只自动提示一次"),
+        )
         // 图片转 PNG (#4)
         val img = textOf("post_image_format")
         assertTrue(img.contains("转换为 PNG") && img.contains("GIF"))
@@ -4781,6 +4812,607 @@ class CoreLogicTest {
         assertNotEquals("whats_new_seen", seenKey)
         // 旧「本版新增」的已看版本号仍被跳过（旧备份兼容），但新代码不再读写它
         assertTrue(BackupStore.isAlwaysSkipped("whats_new_seen"))
+    }
+
+    // ------------------------------------------------ 新版本检测与公告合并（1.3.22）
+
+    private val testSha = "a".repeat(64)
+
+    private fun updateManifestJson(
+        version: String = "1.3.22",
+        code: Int = 102,
+        sha: String = testSha,
+        size: Long = 2_879_886L,
+    ): String {
+        val apk = "7Isle-$version-release.apk"
+        return """{
+          "schema":1,
+          "versionName":"$version",
+          "versionCode":$code,
+          "apk":"$apk",
+          "apkUrl":"https://github.com/1077DONG/7Isle/releases/download/v$version/$apk",
+          "sha256":"$sha",
+          "size":$size,
+          "tag":"v$version",
+          "releaseUrl":"https://github.com/1077DONG/7Isle/releases/tag/v$version",
+          "threadTid":69655993
+        }""".trimIndent()
+    }
+
+    private fun updateApiJson(version: String = "1.3.22"): String {
+        val apk = "7Isle-$version-release.apk"
+        return """{
+          "tag_name":"v$version",
+          "html_url":"https://github.com/1077DONG/7Isle/releases/tag/v$version",
+          "body":"七号岛 $version 更新\n{version:$version;code:102}",
+          "assets":[
+            {"name":"$apk","browser_download_url":"https://github.com/1077DONG/7Isle/releases/download/v$version/$apk","size":2879886},
+            {"name":"$apk.sha256","browser_download_url":"https://github.com/1077DONG/7Isle/releases/download/v$version/$apk.sha256","size":64}
+          ]
+        }""".trimIndent()
+    }
+
+    private fun updateRelease(
+        version: String = "1.3.22",
+        code: Int? = 102,
+        source: UpdateReleaseSource = UpdateReleaseSource.MANIFEST,
+    ): UpdateRelease = UpdateRelease(
+        versionName = version,
+        versionCode = code,
+        apkName = "7Isle-$version-release.apk",
+        apkUrl = "https://github.com/1077DONG/7Isle/releases/download/v$version/7Isle-$version-release.apk",
+        sha256 = testSha,
+        size = 2_879_886L,
+        releaseUrl = "https://github.com/1077DONG/7Isle/releases/tag/v$version",
+        source = source,
+    )
+
+    @Test
+    fun `更新公告版本标记_精确支持三位版本与字母后缀`() {
+        assertEquals(
+            VersionMarker("1.3.22", 102),
+            UpdateCenter.parseReleaseMarker("七号岛 1.3.22 更新公告\n正文内容\n{version:1.3.22;code:102}"),
+        )
+        // 1.4.1、1.3.19k、1.4.1a 都要精确接受
+        assertEquals(VersionMarker("1.4.1", 105), UpdateCenter.parseReleaseMarker("{version:1.4.1;code:105}"))
+        assertEquals(VersionMarker("1.3.19k", 98), UpdateCenter.parseReleaseMarker("  { version : 1.3.19k ; code : 98 }  "))
+        assertEquals(VersionMarker("1.4.1a", 106), UpdateCenter.parseReleaseMarker("{version:1.4.1a;code:106}"))
+        // 自然语言里的版本号不算标记；缺 code、两位版本、混在句子里、出现两次都不算
+        assertNull(UpdateCenter.parseReleaseMarker("版本：1.3.22"))
+        assertNull(UpdateCenter.parseReleaseMarker("{version:1.3.22}"))
+        assertNull(UpdateCenter.parseReleaseMarker("{version:1.4;code:105}"))
+        assertNull(UpdateCenter.parseReleaseMarker("前缀 {version:1.3.22;code:102}"))
+        assertNull(
+            UpdateCenter.parseReleaseMarker(
+                "{version:1.3.22;code:102}\n{version:1.3.23;code:103}",
+            ),
+        )
+        // 1.3.23 审核 P2-4：必须在全文末尾（后文只能空白），中间夹畸形标记/第二个花括号候选也拒绝
+        assertNull(UpdateCenter.parseReleaseMarker("正文\n{version:1.3.22;code:102}\n后记"))
+        assertNull(UpdateCenter.parseReleaseMarker("正文\n{version:1.3.22;code:102}\n{version:oops;code:103}"))
+        assertNull(UpdateCenter.parseReleaseMarker("正文\n{version:1.3.22;code:102}\n{code:103}"))
+        assertNull(UpdateCenter.parseReleaseMarker("正文\n{version:1.3.22;code:102\n后记"))
+        assertNull(UpdateCenter.parseReleaseMarker("正文\n{version:oops;code:103\n{version:1.3.22;code:102}"))
+        // 大小写畸形标记也算候选并拒绝（1.3.24 审核 P3）
+        assertNull(UpdateCenter.parseReleaseMarker("正文\n{VERSION:1.3.22;CODE:102}"))
+        assertNull(UpdateCenter.parseReleaseMarker("正文\n{VERSION:oops;CODE:102}\n{version:1.3.22;code:102}"))
+        assertEquals(
+            VersionMarker("1.3.22", 102),
+            UpdateCenter.parseReleaseMarker("正文\n{version:1.3.22;code:102}\n  \n"),
+        )
+        // 展示时剥掉标记行，正文保留
+        assertEquals(
+            "七号岛 1.3.22 更新公告\n正文内容",
+            UpdateCenter.stripReleaseMarker("七号岛 1.3.22 更新公告\n正文内容\n{version:1.3.22;code:102}"),
+        )
+    }
+
+    @Test
+    fun `更新清单_版本资产地址和校验值必须完全匹配`() {
+        val manifest = UpdateCenter.parseManifest(updateManifestJson())
+        assertNotNull(manifest)
+        assertEquals("1.3.22", manifest!!.versionName)
+        assertEquals(102, manifest.versionCode)
+        assertEquals("7Isle-1.3.22-release.apk", manifest.apkName)
+        assertEquals(testSha, manifest.sha256)
+        assertEquals(69655993L, manifest.threadTid)
+
+        // tag / 文件名 / URL / schema / sha / size 任一不对都拒绝，不能凭一半字段下载
+        assertNull(UpdateCenter.parseManifest(updateManifestJson(version = "1.3.22").replace("\"tag\":\"v1.3.22\"", "\"tag\":\"v1.3.23\"")))
+        assertNull(UpdateCenter.parseManifest(updateManifestJson().replace("7Isle-1.3.22-release.apk", "app-release.apk")))
+        assertNull(UpdateCenter.parseManifest(updateManifestJson().replace("\"schema\":1", "\"schema\":2")))
+        assertNull(UpdateCenter.parseManifest(updateManifestJson(sha = "not-a-sha")))
+        assertNull(UpdateCenter.parseManifest(updateManifestJson(size = 0L)))
+        assertNull(UpdateCenter.parseManifest(updateManifestJson(size = 200L * 1024 * 1024 + 1)))
+        assertNull(UpdateCenter.parseManifest(updateManifestJson().replace("https://github.com/1077DONG/7Isle/releases/download/", "https://evil.example/")))
+        // threadTid 必须固定 69655993：写错、写 null、缺失都拒绝（1.3.23 审核 P2-4）
+        assertNull(UpdateCenter.parseManifest(updateManifestJson().replace("\"threadTid\":69655993", "\"threadTid\":1")))
+        assertNull(UpdateCenter.parseManifest(updateManifestJson().replace("\"threadTid\":69655993", "\"threadTid\":null")))
+        assertNull(UpdateCenter.parseManifest(updateManifestJson().replace(Regex(",\\s*\"threadTid\"\\s*:\\s*69655993"), "")))
+        assertNull(UpdateCenter.parseManifest("not json"))
+    }
+
+    @Test
+    fun `更新清单缺失时_GitHub_API 可兜底版本与资产`() {
+        val release = UpdateCenter.parseGithubRelease(updateApiJson())
+        assertNotNull(release)
+        assertEquals("1.3.22", release!!.versionName)
+        assertEquals(102, release.versionCode)
+        assertEquals(UpdateReleaseSource.GITHUB_API, release.source)
+        assertNull(release.sha256)
+        assertTrue(release.shaUrl!!.endsWith("7Isle-1.3.22-release.apk.sha256"))
+        assertEquals(testSha, UpdateCenter.parseSha256Asset("$testSha  7Isle-1.3.22-release.apk\n"))
+        // 没有 .sha256 附件时仍可提示版本（但不能下载）；这里保留 shaUrl=null
+        val noSha = UpdateCenter.parseGithubRelease(
+            updateApiJson().replace(Regex(",\\s*\\{\"name\":\"7Isle-1\\.3\\.22-release\\.apk\\.sha256\"[^}]+\\}"), ""),
+        )
+        assertNotNull(noSha)
+        assertNull(noSha!!.shaUrl)
+        // API 兜底也套用 200MB 上限
+        assertNull(UpdateCenter.parseGithubRelease(updateApiJson().replace("\"size\":2879886", "\"size\":209715201")))
+        // API 兜底也必须命中按版本推导的固定 Release / 资产 URL，不能只查前缀白名单（1.3.24 审核 P3）
+        assertNull(UpdateCenter.parseGithubRelease(updateApiJson().replace("releases/tag/v1.3.22", "releases/tag/v1.3.21")))
+        assertNull(
+            UpdateCenter.parseGithubRelease(
+                updateApiJson().replace(
+                    "https://github.com/1077DONG/7Isle/releases/download/v1.3.22/7Isle-1.3.22-release.apk",
+                    "https://github.com/1077DONG/7Isle/releases/download/v1.3.21/7Isle-1.3.22-release.apk",
+                ),
+            ),
+        )
+    }
+
+    @Test
+    fun `版本号比较_数值与单字母后缀都精确`() {
+        assertTrue(UpdateCenter.compareVersionNames("1.3.22", "1.3.21") > 0)
+        assertTrue(UpdateCenter.compareVersionNames("1.4.1", "1.3.22") > 0)
+        assertTrue(UpdateCenter.compareVersionNames("1.4.1a", "1.4.1") > 0)
+        assertTrue(UpdateCenter.compareVersionNames("1.3.19l", "1.3.19k") > 0)
+        assertEquals(0, UpdateCenter.compareVersionNames("1.3.21", "1.3.21"))
+        assertTrue(UpdateCenter.compareVersionNames("1.3.19k", "1.3.19") > 0)
+    }
+
+    @Test
+    fun `更新合并_GitHub 与同版本公告只弹一次并合并正文`() {
+        val release = updateRelease()
+        val announcement = UpdateAnnouncement(
+            text = "七号岛 1.3.22 已发布",
+            marker = VersionMarker("1.3.22", 102),
+        )
+        val prompt = UpdateCenter.evaluateUpdate(
+            currentVersionCode = 101,
+            currentVersionName = "1.3.21",
+            release = release,
+            announcement = announcement,
+            lastNotifiedVersionCode = null,
+            lastNotifiedVersionName = null,
+            manual = false,
+        )
+        assertNotNull(prompt)
+        assertEquals(UpdatePromptKind.NEW_VERSION, prompt!!.kind)
+        assertEquals("1.3.22", prompt.versionName)
+        assertEquals(102, prompt.versionCode)
+        assertEquals(release, prompt.release)
+        assertEquals("七号岛 1.3.22 已发布", prompt.announcementText)
+        // 自动检查：同一版本已经弹过（无论 GitHub 还是公告先提示）就不再弹
+        assertNull(
+            UpdateCenter.evaluateUpdate(
+                101, "1.3.21", release, announcement, 102, "1.3.22", manual = false,
+            ),
+        )
+        // 手动检查仍能看到；但不会把同一公告再叠成第二个弹窗
+        val manual = UpdateCenter.evaluateUpdate(
+            101, "1.3.21", release, announcement, 102, "1.3.22", manual = true,
+        )
+        assertNotNull(manual)
+        assertEquals(UpdatePromptKind.NEW_VERSION, manual!!.kind)
+    }
+
+    @Test
+    fun `更新合并_公告版本高于清单或 GitHub 不可达时仍给三选项版本弹窗`() {
+        // 公告的 code 更高：宁可提示公告的新版本，也不误报 GitHub 上较旧的清单
+        val higher = UpdateCenter.evaluateUpdate(
+            101,
+            "1.3.21",
+            updateRelease("1.3.22", 102),
+            UpdateAnnouncement("下一版公告", VersionMarker("1.3.23", 103)),
+            null,
+            null,
+            manual = false,
+        )
+        assertNotNull(higher)
+        assertEquals(UpdatePromptKind.NEW_VERSION, higher!!.kind)
+        assertEquals("1.3.23", higher.versionName)
+        assertEquals(103, higher.versionCode)
+        assertNull(higher.release)
+        assertEquals("下一版公告", higher.announcementText)
+
+        // GitHub 不可达（release=null）+ 公告有更高版本：仍是三选项的新版本弹窗，release 为空
+        val fallback = UpdateCenter.evaluateUpdate(
+            101,
+            "1.3.21",
+            null,
+            UpdateAnnouncement("公告正文", VersionMarker("1.3.22", 102)),
+            null,
+            null,
+            manual = false,
+        )
+        assertEquals(UpdatePromptKind.NEW_VERSION, fallback?.kind)
+        assertNull(fallback?.release)
+        assertEquals("1.3.22", fallback?.versionName)
+        // 同样的公告已经提示过，自动检查不重复
+        assertNull(
+            UpdateCenter.evaluateUpdate(
+                101,
+                "1.3.21",
+                null,
+                UpdateAnnouncement("公告正文", VersionMarker("1.3.22", 102)),
+                102,
+                "1.3.22",
+                manual = false,
+            ),
+        )
+    }
+
+    @Test
+    fun `更新合并_公告功能保留且不与已提示版本重复`() {
+        // GitHub 不可达 + 普通公告（无版本标记）：还是普通公告弹窗
+        val generic = UpdateCenter.evaluateUpdate(
+            101,
+            "1.3.21",
+            null,
+            UpdateAnnouncement("论坛维护通知：今晚十点例行维护"),
+            null,
+            null,
+            manual = false,
+        )
+        assertNotNull(generic)
+        assertEquals(UpdatePromptKind.ANNOUNCEMENT, generic!!.kind)
+        assertEquals("论坛维护通知：今晚十点例行维护", generic.announcementText)
+
+        // GitHub 新版本已经先弹过；后来才到的同一版本公告不能再弹第二次
+        val release = updateRelease()
+        assertNull(
+            UpdateCenter.evaluateUpdate(
+                101,
+                "1.3.21",
+                release,
+                UpdateAnnouncement("七号岛 1.3.22 已发布", VersionMarker("1.3.22", 102)),
+                102,
+                "1.3.22",
+                manual = false,
+            ),
+        )
+        // 但后续若是一条普通公告，公告功能仍要工作
+        val laterAnnouncement = UpdateCenter.evaluateUpdate(
+            101,
+            "1.3.21",
+            release,
+            UpdateAnnouncement("临时维护公告"),
+            102,
+            "1.3.22",
+            manual = false,
+        )
+        assertEquals(UpdatePromptKind.ANNOUNCEMENT, laterAnnouncement?.kind)
+        assertEquals("临时维护公告", laterAnnouncement?.announcementText)
+
+        // 当前版本的版本公告（尚未提示过）仍可作为普通公告看到一次；已提示过则不重复
+        val currentVersionAnnouncement = UpdateAnnouncement("1.3.22 更新说明", VersionMarker("1.3.22", 102))
+        assertEquals(
+            UpdatePromptKind.ANNOUNCEMENT,
+            UpdateCenter.evaluateUpdate(102, "1.3.22", release, currentVersionAnnouncement, null, null, false)?.kind,
+        )
+        assertNull(
+            UpdateCenter.evaluateUpdate(102, "1.3.22", release, currentVersionAnnouncement, 102, "1.3.22", false),
+        )
+        // code 低于当前版本的版本标记：只当普通公告，不再作为新版本，也不能直接丢掉（1.3.24 审核 P3）
+        val oldVersionAnnouncement = UpdateAnnouncement("1.3.21 的说明", VersionMarker("1.3.21", 101))
+        val oldGeneric = UpdateCenter.evaluateUpdate(
+            102, "1.3.22", null, oldVersionAnnouncement, null, null, manual = false,
+        )
+        assertEquals(UpdatePromptKind.ANNOUNCEMENT, oldGeneric?.kind)
+        assertEquals("1.3.21 的说明", oldGeneric?.announcementText)
+    }
+
+    @Test
+    fun `更新合并_API 兜底没有 code 时按 versionName 比较与去重`() {
+        val apiRelease = updateRelease("1.3.22", null, UpdateReleaseSource.GITHUB_API)
+        val prompt = UpdateCenter.evaluateUpdate(
+            101, "1.3.21", apiRelease, null, null, null, manual = false,
+        )
+        assertEquals(UpdatePromptKind.NEW_VERSION, prompt?.kind)
+        assertEquals("1.3.22", prompt?.versionName)
+        assertNull(prompt?.versionCode)
+        assertNull(
+            UpdateCenter.evaluateUpdate(
+                101, "1.3.21", apiRelease, null, null, "1.3.22", manual = false,
+            ),
+        )
+    }
+
+    @Test
+    fun `公告读取_按白名单公告id去重_没有公告不弹空框`() {
+        // 首次基线 / 计数未变不抓正文；首次已有回应只做 SEED 记 id，不弹
+        assertFalse(UpdateWatch.shouldFetchAnnouncement(null, 0))
+        assertTrue(UpdateWatch.shouldFetchAnnouncement(null, 3))
+        assertFalse(UpdateWatch.shouldFetchAnnouncement(5L, 5))
+        assertTrue(UpdateWatch.shouldFetchAnnouncement(5L, 6))
+        assertEquals(
+            UpdateWatch.AnnouncementAction.SEED,
+            UpdateWatch.announcementAction(lastCount = null, currentCount = 3, lastAnnouncementId = null, latestAnnouncementId = 100L),
+        )
+        // 非白名单回复只让计数 5→6，最新白名单公告 id 没变：不重复弹旧公告
+        assertEquals(
+            UpdateWatch.AnnouncementAction.NONE,
+            UpdateWatch.announcementAction(5, 6, 100L, 100L),
+        )
+        // 没有白名单 / 管理员公告：自然没有可弹的东西（P1-1）
+        assertEquals(
+            UpdateWatch.AnnouncementAction.NONE,
+            UpdateWatch.announcementAction(5, 6, 100L, null),
+        )
+        // 真的有新白名单公告（id 更大）才 PROMPT
+        assertEquals(
+            UpdateWatch.AnnouncementAction.PROMPT,
+            UpdateWatch.announcementAction(5, 6, 100L, 101L),
+        )
+        assertEquals(
+            UpdateWatch.AnnouncementAction.PROMPT,
+            UpdateWatch.announcementAction(5, 6, null, 101L),
+        )
+        // 记过 0 哨兵（已初始化但还没出现过白名单公告）之后，第一条白名单公告必须正常弹
+        assertEquals(
+            UpdateWatch.AnnouncementAction.PROMPT,
+            UpdateWatch.announcementAction(0, 1, 0L, 101L),
+        )
+        // 计数没增加时，哪怕页面已有更新公告也不在本次弹
+        assertEquals(
+            UpdateWatch.AnnouncementAction.NONE,
+            UpdateWatch.announcementAction(5, 5, 100L, 101L),
+        )
+        // 1.3.26 审核 P2-1：删楼后计数回涨 / ReplyCount 滞后时，旧计数与当前楼层不可比较；
+        // 已有基线但无公告 id 的老用户保守补弹一次，新装/已有 id 才不补弹。
+        assertTrue(UpdateWatch.migratedAnnouncementShouldPrompt(lastCount = 100L, lastAnnouncementId = null))
+        assertTrue(UpdateWatch.migratedAnnouncementShouldPrompt(lastCount = 100L, lastAnnouncementId = null))
+        assertFalse(UpdateWatch.migratedAnnouncementShouldPrompt(lastCount = null, lastAnnouncementId = null))
+        assertFalse(UpdateWatch.migratedAnnouncementShouldPrompt(lastCount = 100L, lastAnnouncementId = 50L))
+    }
+
+    @Test
+    fun `已提示版本_手动检查不得降级且状态只增不减`() {
+        val release102 = updateRelease("1.3.22", 102)
+        val release103 = updateRelease("1.3.23", 103)
+        // 公告先到 103 并已提示；手动检查遇到 GitHub 还停在 102：不得弹 102、更不得回写
+        assertNull(
+            UpdateCenter.evaluateUpdate(
+                101, "1.3.21", release102, null, 103, "1.3.23", manual = true,
+            ),
+        )
+        assertNull(
+            UpdateCenter.evaluateUpdate(
+                101, "1.3.21", release102, null, 103, "1.3.23", manual = false,
+            ),
+        )
+        // 自动检查：高于已提示最高版本才弹；同一版本不弹；手动可复显等于最高版本的提示
+        assertNull(
+            UpdateCenter.evaluateUpdate(
+                101, "1.3.21", release103, null, 103, "1.3.23", manual = false,
+            ),
+        )
+        assertEquals(
+            UpdatePromptKind.NEW_VERSION,
+            UpdateCenter.evaluateUpdate(
+                101, "1.3.21", release103, null, 103, "1.3.23", manual = true,
+            )?.kind,
+        )
+        assertEquals(
+            UpdatePromptKind.NEW_VERSION,
+            UpdateCenter.evaluateUpdate(
+                101, "1.3.21", release103, null, 102, "1.3.22", manual = false,
+            )?.kind,
+        )
+
+        val old = UpdateNotifiedVersion(103, "1.3.23")
+        // 落盘合并只增不减；同一版本缺 code 时保留旧 code
+        assertEquals(old, UpdateCenter.mergeNotifiedUpdate(old, 102, "1.3.22"))
+        assertEquals(old, UpdateCenter.mergeNotifiedUpdate(old, 103, "1.3.23"))
+        assertEquals(old, UpdateCenter.mergeNotifiedUpdate(old, null, "1.3.23"))
+        // 更高版本缺 code：成对替换为新 name、清掉旧 code，不能留下 (102, "1.3.24")
+        assertEquals(
+            UpdateNotifiedVersion(null, "1.3.24"),
+            UpdateCenter.mergeNotifiedUpdate(old, null, "1.3.24"),
+        )
+        assertEquals(old, UpdateCenter.mergeNotifiedUpdate(old, null, null))
+        assertNull(UpdateCenter.mergeNotifiedUpdate(null, null, " "))
+    }
+
+    @Test
+    fun `API无code_同版本公告补全code且清单补齐后不再重复`() {
+        val apiRelease = updateRelease("1.3.23", null, UpdateReleaseSource.GITHUB_API)
+        val announcement = UpdateAnnouncement("1.3.23 更新", VersionMarker("1.3.23", 103))
+        val prompt = UpdateCenter.evaluateUpdate(
+            102, "1.3.22", apiRelease, announcement, null, null, manual = false,
+        )
+        assertNotNull(prompt)
+        assertEquals("1.3.23", prompt!!.versionName)
+        assertEquals(103, prompt.versionCode)
+        assertEquals(103, prompt.release?.versionCode)
+
+        val recorded = UpdateCenter.mergeNotifiedUpdate(
+            UpdateNotifiedVersion(102, "1.3.22"),
+            prompt.release?.versionCode ?: prompt.versionCode,
+            prompt.release?.versionName ?: prompt.versionName,
+        )
+        assertEquals(UpdateNotifiedVersion(103, "1.3.23"), recorded)
+        assertNull(
+            UpdateCenter.evaluateUpdate(
+                102, "1.3.22", updateRelease("1.3.23", 103), announcement,
+                recorded?.versionCode, recorded?.versionName, manual = false,
+            ),
+        )
+
+        // 没有公告标记可补 code：按 name 记录并清旧 code；清单后来补齐 103 仍不重复自动弹
+        val noMarkerPrompt = UpdateCenter.evaluateUpdate(
+            102, "1.3.22", apiRelease, null, null, null, manual = false,
+        )
+        assertNotNull(noMarkerPrompt)
+        assertNull(noMarkerPrompt!!.versionCode)
+        val recordedNoCode = UpdateCenter.mergeNotifiedUpdate(
+            UpdateNotifiedVersion(102, "1.3.22"), null, noMarkerPrompt.versionName,
+        )
+        assertEquals(UpdateNotifiedVersion(null, "1.3.23"), recordedNoCode)
+        assertNull(
+            UpdateCenter.evaluateUpdate(
+                102, "1.3.22", updateRelease("1.3.23", 103), null,
+                recordedNoCode?.versionCode, recordedNoCode?.versionName, manual = false,
+            ),
+        )
+        // 同版本缺 code 的重复结果不能把已有正确 code 抹掉
+        assertEquals(
+            UpdateNotifiedVersion(102, "1.3.22"),
+            UpdateCenter.mergeNotifiedUpdate(UpdateNotifiedVersion(102, "1.3.22"), null, "1.3.22"),
+        )
+    }
+
+    @Test
+    fun `更新下载主机_只允许 GitHub 与附件重定向域名`() {
+        assertTrue(isAllowedUpdateHost("github.com"))
+        assertTrue(isAllowedUpdateHost("api.github.com"))
+        assertTrue(isAllowedUpdateHost("release-assets.githubusercontent.com"))
+        assertTrue(isAllowedUpdateHost("objects.githubusercontent.com"))
+        assertFalse(isAllowedUpdateHost("evil.example"))
+        assertFalse(isAllowedUpdateHost("github.com.evil.example"))
+        assertFalse(isAllowedUpdateHost("evilgithubusercontent.com"))
+        assertFalse(isAllowedUpdateHost("api.github.com.evil.example"))
+    }
+
+    @Test
+    fun `短回应选饼干同步长编辑器_自动默认名不清失败确认`() {
+        val a = CookieProfile(id = "c1", name = "A", userHash = "AAA")
+        val b = CookieProfile(id = "c2", name = "B", userHash = "BBB")
+        val cookies = listOf(a, b)
+        // 短回应刚选了 B（lastPost 更新）→ 长编辑器当前选中的 A 要跟着变 B（P2-7）
+        assertEquals(
+            "c2",
+            syncedInlineCookieId(cookies, lastPostCookieId = "c2", confirmedId = null, preserveConfirmed = false, currentSelected = "c1"),
+        )
+        // 失败待重试且已确认 B：不能被旧的 lastPost=A 覆盖
+        assertEquals(
+            "c2",
+            syncedInlineCookieId(cookies, lastPostCookieId = "c1", confirmedId = "c2", preserveConfirmed = true, currentSelected = "c1"),
+        )
+        // 没有失败待重试时，另一入口新写的 lastPost 优先于过期 confirmed
+        assertEquals(
+            "c1",
+            syncedInlineCookieId(cookies, lastPostCookieId = "c1", confirmedId = "c2", preserveConfirmed = false, currentSelected = "c1"),
+        )
+        // lastPost 指向已删除饼干：保留当前有效选择，再回落第一块
+        assertEquals(
+            "c1",
+            syncedInlineCookieId(cookies, lastPostCookieId = "gone", confirmedId = null, preserveConfirmed = false, currentSelected = "c1"),
+        )
+        assertEquals(
+            "c1",
+            syncedInlineCookieId(cookies, lastPostCookieId = null, confirmedId = null, preserveConfirmed = false, currentSelected = null),
+        )
+        // P2-1 反向同步：成功后 confirmed 还留着旧 A，内联/lastPost 已是 B；非失败态不得再用 A。
+        assertEquals("c2", effectiveInlineCookieId(failedAttempt = false, confirmedId = "c1", inlineId = "c2"))
+        // 失败待重试：仍优先已确认的 A
+        assertEquals("c1", effectiveInlineCookieId(failedAttempt = true, confirmedId = "c1", inlineId = "c2"))
+        assertEquals("c2", effectiveInlineCookieId(failedAttempt = true, confirmedId = null, inlineId = "c2"))
+        assertEquals("c1", effectiveInlineCookieId(failedAttempt = false, confirmedId = "c1", inlineId = null))
+
+        // P2-8：短回应失败快照里的回退名「无名氏」，在自动回填默认名字后对齐；用户自定义名字不动
+        val failed = ReplySendPayload(text = "续写", title = "", name = "无名氏", image = null)
+        assertEquals("默认名", failed.withAutoFilledName("默认名").name)
+        assertEquals("自定义", failed.copy(name = "自定义").withAutoFilledName("默认名").name)
+        assertEquals("无名氏", failed.withAutoFilledName("").name)
+    }
+
+    @Test
+    fun `更新包 SHA256 与大小校验可离线验证`() {
+        assertEquals(
+            "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824",
+            UpdateInstall.sha256Hex("hello".toByteArray()),
+        )
+        val f = File.createTempFile("qhd-update-test-", ".apk")
+        try {
+            f.writeBytes("hello".toByteArray())
+            assertNull(UpdateInstall.verifyFile(f, UpdateInstall.sha256Hex(f), 5L))
+            assertNotNull(UpdateInstall.verifyFile(f, "0".repeat(64), 5L))
+            assertNotNull(UpdateInstall.verifyFile(f, UpdateInstall.sha256Hex(f), 6L))
+            assertTrue(UpdateInstall.verifyFile(f, null, 5L) != null)
+            // 1.3.26 审核 P2-2：读取抛 I/O 异常时，verifyFile 必须返回失败原因而不是抛出崩溃
+            val unreadableError = UpdateInstall.verifyFile(f, testSha, 5L) {
+                throw java.io.IOException("permission denied")
+            }
+            assertNotNull(unreadableError)
+            assertTrue(unreadableError!!.contains("读取安装包失败"))
+        } finally {
+            f.delete()
+        }
+        // 1.3.24 审核 P2-2：从系统安装器返回后的纯决策
+        assertEquals(
+            UpdateInstall.InstallerReturnOutcome.INSTALLED,
+            UpdateInstall.decideInstallerReturn(103L, "1.3.23", 103, "1.3.23", "即使文件已清掉"),
+        )
+        assertEquals(
+            UpdateInstall.InstallerReturnOutcome.INSTALLED,
+            UpdateInstall.decideInstallerReturn(104L, "1.3.24", 103, "1.3.23", null),
+        )
+        assertEquals(
+            UpdateInstall.InstallerReturnOutcome.CANCELED_READY,
+            UpdateInstall.decideInstallerReturn(102L, "1.3.22", 103, "1.3.23", null),
+        )
+        assertEquals(
+            UpdateInstall.InstallerReturnOutcome.INVALID_PACKAGE,
+            UpdateInstall.decideInstallerReturn(102L, "1.3.22", 103, "1.3.23", "SHA-256 校验失败"),
+        )
+        // 没有 target code（API 兜底无标记）时按 versionName 判断是否已安装
+        assertEquals(
+            UpdateInstall.InstallerReturnOutcome.INSTALLED,
+            UpdateInstall.decideInstallerReturn(102L, "1.3.23", null, "1.3.23", null),
+        )
+        assertEquals(
+            UpdateInstall.InstallerReturnOutcome.CANCELED_READY,
+            UpdateInstall.decideInstallerReturn(102L, "1.3.22", null, "1.3.23", null),
+        )
+    }
+
+    @Test
+    fun `发布串最新回复入口_路由带直达末页标记且保留上一串返回`() {
+        val nav = AppNavState()
+        nav.openThread(1, "上一个串", 4, "f")
+        nav.openThread(69655993, "", 0, "", openLatest = true)
+        val route = nav.current as Route.Thread
+        assertEquals(69655993L, route.tid)
+        assertTrue(route.openLatest)
+        nav.pop()
+        assertEquals(1L, (nav.current as Route.Thread).tid)
+    }
+
+    @Test
+    fun `待安装更新元数据_可序列化并跨进程恢复`() {
+        val release = updateRelease("1.3.25", 105)
+        val pending = PendingUpdateInstall(
+            filePath = "/cache/updates/7Isle-1.3.25-release.apk",
+            versionName = "1.3.25",
+            versionCode = 105,
+            sha256 = testSha,
+            size = release.size,
+            release = release,
+            announcementText = "1.3.25 更新说明",
+            threadTid = 69655993L,
+            releaseUrl = release.releaseUrl,
+        )
+        val raw = Json.encodeToString(pending)
+        val back = Json.decodeFromString<PendingUpdateInstall>(raw)
+        assertEquals(pending, back)
+        assertTrue(back.release!!.downloadable)
+        assertEquals(105, back.versionCode)
+        assertEquals(69655993L, back.threadTid)
+        // 旧数据/损坏 JSON 不能崩溃（调用方 runCatching 兜底）
+        assertTrue(runCatching { Json.decodeFromString<PendingUpdateInstall>("not-json") }.isFailure)
     }
 
     // ---- #4 测试用的最小文件头（只用于格式识别，不是可解码的完整图片）

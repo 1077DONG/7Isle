@@ -38,6 +38,8 @@ sealed interface Route {
         override val title: String,
         val forumId: Long,
         val forumName: String,
+        /** 新版本弹窗的「前往发布串最新回复」：进入后直达最后一页并定位最新回应。 */
+        val openLatest: Boolean = false,
     ) : Route
 
     data class PostThread(
@@ -266,7 +268,13 @@ class AppNavState {
         BackAction.SystemBack -> false
     }
 
-    fun openThread(tid: Long, title: String, forumId: Long, forumName: String) {
+    fun openThread(
+        tid: Long,
+        title: String,
+        forumId: Long,
+        forumName: String,
+        openLatest: Boolean = false,
+    ) {
         val existingIndex = stack.indexOfFirst { it is Route.Thread && it.tid == tid }
         if (existingIndex >= 0) {
             // 重访已在栈里的串（1.3.17c 修）：旧实现是「把它上面的全弹掉」，
@@ -277,7 +285,7 @@ class AppNavState {
             while (stack.size >= 2 && stack[stack.size - 2] is Route.Thread) {
                 stack.removeAt(stack.size - 2)
             }
-            stack.add(Route.Thread(tid, title, forumId, forumName))
+            stack.add(Route.Thread(tid, title, forumId, forumName, openLatest))
             return
         }
         // 正在看另一个串时（从串内点串号/链接跳转）：
@@ -288,9 +296,9 @@ class AppNavState {
             while (stack.size >= 2 && stack[stack.size - 2] is Route.Thread) {
                 stack.removeAt(stack.size - 2)
             }
-            stack.add(Route.Thread(tid, title, forumId, forumName))
+            stack.add(Route.Thread(tid, title, forumId, forumName, openLatest))
             return
         }
-        push(Route.Thread(tid, title, forumId, forumName))
+        push(Route.Thread(tid, title, forumId, forumName, openLatest))
     }
 }

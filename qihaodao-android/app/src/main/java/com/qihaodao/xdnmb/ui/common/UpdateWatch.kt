@@ -2,12 +2,14 @@ package com.qihaodao.xdnmb.ui.common
 
 import com.qihaodao.xdnmb.data.model.PostDto
 import com.qihaodao.xdnmb.data.net.REPLIES_PER_PAGE
+import com.qihaodao.xdnmb.data.net.TIPS_POST_ID
 
 /**
- * 版本更新提示（1.3.2）。
+ * 标记串的更新 / 公告读取规则（1.3.2；1.3.22 起接入统一更新检测）。
  *
- * 岛上的更新是「更新串里发新回应」这种形式，没有版本接口可查。所以客户端只在
- * **冷启动时静默看一眼标记串的回应数**：比上次多，就认为那边可能有新内容。
+ * 1.3.22 起 GitHub Release 清单成为版本主来源；标记串仍承担两件事：
+ * 一般公告，以及无法连接 GitHub 时的降级提醒。合并 / 去重由 `UpdateCenter` 负责，
+ * 这里只保留与站点有关的最小规则。
  *
  * 三条自我约束：
  * 1. 只读回应数（`Api/thread` 的超大页码探针，一次约 1 KB），不打开、不缓存正文；
@@ -22,7 +24,7 @@ object UpdateWatch {
     /** 标记串：只读它的回应数。内容是什么无所谓，它只是一个计数器。 */
     const val MARKER_TID = 69661067L
 
-    /** 更新串：新版本公告发在这里。提示里的按钮指向它。 */
+    /** 发布串：新版本公告与稳定下载链接发在这里；弹窗的「最新回复」入口指向它。 */
     const val UPDATE_TID = 69655993L
 
     /**
@@ -59,6 +61,9 @@ object UpdateWatch {
     fun pickAnnouncements(posts: List<PostDto>, max: Int = 3): List<PostDto> =
         posts.asSequence()
             .filter { it.content?.isNotBlank() == true }
+            // 每页第一条是全站 Tips 帖（id=9999999、admin=1）；它不是公告，不能因为 admin
+            // 通过 isAnnouncer 就被当成管理员公告（1.3.24 审核 P1）。所有调用者共用此过滤。
+            .filter { it.id != TIPS_POST_ID }
             .filter { isAnnouncer(it.userHash, it.admin) }
             .toList()
             .takeLast(max.coerceAtLeast(1))
@@ -81,4 +86,48 @@ object UpdateWatch {
         if (lastCount == null) return false
         return currentCount > lastCount
     }
+
+    /**
+     * 回应数增加时是否值得去取最后一页：
+     *  - 常规：计数真的变多，可能夹着新公告；
+     *  - 首次建立基线且已有回应：顺手记下当前最新白名单公告 id，避免以后非白名单回复把旧公告
+     *    当成“新公告”再弹一次（1.3.23）。
+     */
+    fun shouldFetchAnnouncement(lastCount: Long?, currentCount: Int): Boolean =
+        shouldPrompt(lastCount, currentCount) || (lastCount == null && currentCount > 0)
+
+    enum class AnnouncementAction { NONE, SEED, PROMPT }
+
+    /**
+     * 取到最后一页后，根据白名单公告的回复 id 决定要不要弹：
+     *  - 没有白名单/管理员公告 → NONE（不能凭空造一条空公告）；
+     *  - 最新公告 id 不大于已消费 id → NONE（非白名单回复只推高计数，不重复弹旧公告）；
+     *  - 首次建立基线 → SEED，只记录 id 不弹；
+     *  - 确实出现新的白名单公告 → PROMPT。
+     */
+    fun announcementAction(
+        lastCount: Long?,
+        currentCount: Int,
+        lastAnnouncementId: Long?,
+        latestAnnouncementId: Long?,
+    ): AnnouncementAction {
+        if (lastCount == null) return if (currentCount > 0) AnnouncementAction.SEED else AnnouncementAction.NONE
+        if (!shouldPrompt(lastCount, currentCount)) return AnnouncementAction.NONE
+        if (latestAnnouncementId == null) return AnnouncementAction.NONE
+        if (lastAnnouncementId != null && latestAnnouncementId <= lastAnnouncementId) return AnnouncementAction.NONE
+        return AnnouncementAction.PROMPT
+    }
+
+    /**
+     * 从旧版本升级到带公告 id 去重的新版本时，首启是否要补弹（1.3.26）。
+     *
+     * 旧基线只有“可因删楼漂移的计数”，没有当时已消费的公告 id；而公告楼层是当前楼层。
+     * 删楼后计数回涨、ReplyCount 滞后时，二者无法可靠比较：新公告可能落在旧计数之内。
+     * 因此对已有基线（lastCount != null）且尚无公告 id 记录的用户，**保守地补弹一次**最新白名单
+     * 公告；新装（lastCount == null）只 seed。宁可升级后偶尔重看一次旧公告，也不能永久吞新公告。
+     */
+    fun migratedAnnouncementShouldPrompt(
+        lastCount: Long?,
+        lastAnnouncementId: Long?,
+    ): Boolean = lastAnnouncementId == null && lastCount != null
 }

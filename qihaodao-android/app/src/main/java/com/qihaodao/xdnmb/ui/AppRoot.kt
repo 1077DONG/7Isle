@@ -39,6 +39,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -61,6 +62,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.qihaodao.xdnmb.AppContainer
 import com.qihaodao.xdnmb.data.model.BlockedBoard
@@ -104,6 +108,7 @@ import com.qihaodao.xdnmb.ui.content.LinkAction
 import com.qihaodao.xdnmb.ui.content.parsePostContent
 import com.qihaodao.xdnmb.ui.components.FirstRunGuide
 import com.qihaodao.xdnmb.ui.components.TermsGate
+import com.qihaodao.xdnmb.ui.components.UpdateDialog
 import com.qihaodao.xdnmb.ui.theme.LocalAppColors
 import com.qihaodao.xdnmb.ui.vm.CatalogViewModel
 import com.qihaodao.xdnmb.ui.vm.CookieViewModel
@@ -112,6 +117,7 @@ import com.qihaodao.xdnmb.ui.vm.FeedViewModel
 import com.qihaodao.xdnmb.ui.vm.ListSource
 import com.qihaodao.xdnmb.ui.vm.ThreadDetailViewModel
 import com.qihaodao.xdnmb.ui.vm.ThreadListViewModel
+import com.qihaodao.xdnmb.ui.vm.UpdateViewModel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -202,6 +208,19 @@ fun AppRoot(container: AppContainer) {
     val feedVm: FeedViewModel = viewModel { FeedViewModel(container) }
     val detailVm: ThreadDetailViewModel = viewModel { ThreadDetailViewModel(container) }
     val cookieVm: CookieViewModel = viewModel { CookieViewModel(container) }
+    val updateVm: UpdateViewModel = viewModel { UpdateViewModel(container, context.applicationContext) }
+    val appLifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(appLifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> updateVm.onAppForeground(true)
+                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> updateVm.onAppForeground(false)
+                else -> Unit
+            }
+        }
+        appLifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { appLifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     var showBoardPicker by remember { mutableStateOf(false) }
     /** 「我的 → 订阅分类」：切到订阅页后让它自动弹出分类管理（1.3.8c）。 */
@@ -263,51 +282,6 @@ fun AppRoot(container: AppContainer) {
             fetched.date > container.settings.seenNoticeDate()
         ) {
             notice = fetched
-        }
-    }
-
-    /**
-     * 更新提示（1.3.2）：冷启动时静默看一次标记串的回应数。
-     *
-     * 刻意延迟 1.5 秒，让首屏自己的请求先走完——这个探针对用户毫无用处，
-     * 不该去和版块列表抢那一下。
-     *
-     * 全程静默：失败不提示、不重试（下次启动再看）；不写浏览历史、不记阅读位置，
-     * 也不进「我的发言」。用户只会看到「可能有更新」这一句，看不到它是怎么判断的。
-     */
-    var updatePrompt by remember { mutableStateOf(false) }
-    /**
-     * 提示里要展示的公告正文（1.3.5b）。
-     *
-     * 只有**回应数真的变大**时才去取这一页，平时仍然只有 1 次探针。
-     * 内容已经过白名单过滤与纯文本化：不含串号、不含来源、不可点击（用户明确要求）。
-     */
-    var updateNews by remember { mutableStateOf<List<String>>(emptyList()) }
-    LaunchedEffect(Unit) {
-        delay(1_500)
-        // 用可空版本：0 条回应是有效值（要记成基线），「没取到」才算失败
-        val count = runCatching {
-            container.api.getThreadReplyCountOrNull(UpdateWatch.MARKER_TID)
-        }.getOrNull() ?: return@LaunchedEffect
-        if (count < 0) return@LaunchedEffect
-        // 读不到基线（null）= 首次启动：只建基线、不提示。注意 0 是正常值，不是「没有基线」。
-        val last = runCatching { container.settings.updateMarkerCount() }.getOrNull()
-        runCatching { container.settings.setUpdateMarkerCount(count.toLong()) }
-        if (UpdateWatch.shouldPrompt(last, count)) {
-            // 多取一页（标记串的最后一页），从中挑白名单饼干的最新几条。
-            // 失败一律当作「没有可预览的内容」，提示照弹，只是不带正文。
-            updateNews = runCatching {
-                val page = UpdateWatch.pageOf(count)
-                val thread = container.api.getThread(UpdateWatch.MARKER_TID, page)
-                // 1.3.7d：用户要求只提示最新一条回复，多列反而喧宾夺主
-                UpdateWatch.pickAnnouncements(thread.replies, max = 1).map { post ->
-                    htmlToPlainText(post.content.orEmpty())
-                        .replace(Regex("\\s+"), " ")
-                        .trim()
-                        .take(220)
-                }.filter { it.isNotBlank() }
-            }.getOrDefault(emptyList())
-            updatePrompt = true
         }
     }
 
@@ -425,6 +399,12 @@ fun AppRoot(container: AppContainer) {
 
     val toast: (String) -> Unit = { message ->
         scope.launch { snackbar.showSnackbar(message) }
+    }
+    LaunchedEffect(updateVm.message) {
+        updateVm.message?.let {
+            toast(it)
+            updateVm.consumeMessage()
+        }
     }
 
     /**
@@ -606,6 +586,7 @@ fun AppRoot(container: AppContainer) {
                             detailVm = detailVm,
                             cookieVm = cookieVm,
                             threadListVm = threadListVm,
+                            updateVm = updateVm,
                             compact = compact,
                             onOpenThread = openThread,
                             onToast = toast,
@@ -736,6 +717,7 @@ fun AppRoot(container: AppContainer) {
                                         detailVm = detailVm,
                                         cookieVm = cookieVm,
                                         threadListVm = threadListVm,
+                                        updateVm = updateVm,
                                         compact = compact,
                                         onOpenThread = openThread,
                                         onToast = toast,
@@ -764,6 +746,7 @@ fun AppRoot(container: AppContainer) {
                                     detailVm = detailVm,
                                     cookieVm = cookieVm,
                                     threadListVm = threadListVm,
+                                    updateVm = updateVm,
                                     compact = compact,
                                     onOpenThread = openThread,
                                     onToast = toast,
@@ -865,45 +848,31 @@ fun AppRoot(container: AppContainer) {
             )
         }
 
-        // 更新提示（1.3.2）。与公告、引导串行显示：同一时刻只弹一个，
-        // 否则三个对话框会互相压住，用户关掉最上面那个就再也看不到下面两个。
-        if (!showGuide && notice == null && termsAccepted && updatePrompt) {
-            AlertDialog(
-                onDismissRequest = { updatePrompt = false },
-                // 用户指定：标题固定为「七号岛提示：」，内容只写新回复的正文
-                title = { Text("七号岛提示：") },
-                text = {
-                    Column {
-                        if (updateNews.isEmpty()) {
-                            // 拿不到可预览的正文时退回原来的说法：
-                            // 只说结论，不说怎么判断的（用户要求不暴露检测方式）
-                            Text(
-                                "可能已经发布了新版本，可以前往查看更新说明。",
-                                style = MaterialTheme.typography.bodyMedium,
-                            )
-                        } else {
-                            // 只显示内容：不带串号、不带来源、也不可点击跳转
-                            updateNews.forEachIndexed { index, body ->
-                                if (index > 0) Spacer(Modifier.height(8.dp))
-                                Text(
-                                    body,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                )
-                            }
-                        }
-                    }
-                },
-                confirmButton = {
-                    TextButton(onClick = {
-                        updatePrompt = false
-                        nav.openThread(UpdateWatch.UPDATE_TID, "", 0L, "")
-                    }) { Text("前往查看") }
-                },
-                dismissButton = {
-                    TextButton(onClick = { updatePrompt = false }) { Text("稍后") }
-                },
-            )
+        // 统一更新 / 公告提示（1.3.22）。与公告、引导串行显示：同一时刻只弹一个。
+        updateVm.prompt?.let { prompt ->
+            if (!showGuide && notice == null && termsAccepted) {
+                UpdateDialog(
+                    prompt = prompt,
+                    downloadState = updateVm.downloadState,
+                    onDismiss = { updateVm.dismissPrompt() },
+                    onCancelDownload = { updateVm.cancelDownload() },
+                    onDownload = { updateVm.downloadAndInstall() },
+                    onOpenThread = {
+                        updateVm.dismissPrompt()
+                        nav.openThread(
+                            prompt.threadTid.takeIf { it > 0L } ?: UpdateWatch.UPDATE_TID,
+                            "",
+                            0L,
+                            "",
+                            openLatest = true,
+                        )
+                    },
+                    onOpenGithub = {
+                        updateVm.dismissPrompt()
+                        openInBrowser(context, prompt.releaseUrl)
+                    },
+                )
+            }
         }
 
         if (showBoardPicker) {
@@ -1136,6 +1105,7 @@ private fun RouteHost(
     detailVm: ThreadDetailViewModel,
     cookieVm: CookieViewModel,
     threadListVm: ThreadListViewModel,
+    updateVm: UpdateViewModel,
     compact: Boolean,
     onOpenThread: (Long, String, Long, String) -> Unit,
     onToast: (String) -> Unit,
@@ -1220,6 +1190,8 @@ private fun RouteHost(
                 onNavigate = { nav.push(it) },
                 onOpenLibrary = { nav.openLibrary(it) },
                 onToast = onToast,
+                checkingUpdate = updateVm.manualChecking,
+                onCheckUpdate = { updateVm.checkNow() },
                 modifier = Modifier.fillMaxSize(),
             )
         }

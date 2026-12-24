@@ -19,6 +19,9 @@ import com.qihaodao.xdnmb.data.model.VisitedThread
 import com.qihaodao.xdnmb.data.model.displayUserHashOrNull
 import com.qihaodao.xdnmb.ui.common.GuideHintState
 import com.qihaodao.xdnmb.ui.common.GuideHints
+import com.qihaodao.xdnmb.ui.common.UpdateCenter
+import com.qihaodao.xdnmb.ui.common.UpdateNotifiedVersion
+import com.qihaodao.xdnmb.ui.common.PendingUpdateInstall
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -133,6 +136,16 @@ class SettingsStore(
          * **没有这个键**表示还没有基线（首次启动）；0 是一个正常值（标记串起初就是 0 条回应）。
          */
         private val KEY_UPDATE_MARKER_COUNT = longPreferencesKey("update_marker_count")
+        /**
+         * 上次提示 / 确认过的最高版本（1.3.22 更新检测）。
+         * 和标记串基线分开存：同一版本从 GitHub 弹过之后，公告后到也不能再弹第二次。
+         */
+        private val KEY_UPDATE_NOTIFIED_VERSION_CODE = intPreferencesKey("update_notified_version_code")
+        private val KEY_UPDATE_NOTIFIED_VERSION_NAME = stringPreferencesKey("update_notified_version_name")
+        /** 已消费到哪一条白名单公告（回复 id，1.3.23）：非白名单回复推高计数时不重复弹旧公告。 */
+        private val KEY_UPDATE_LAST_ANNOUNCEMENT_ID = longPreferencesKey("update_last_announcement_id")
+        /** 已校验待安装的缓存 APK 元数据（1.3.25）：系统安装器期间进程被杀后仍能恢复“继续安装”。 */
+        private val KEY_UPDATE_PENDING_INSTALL = stringPreferencesKey("update_pending_install")
         private val KEY_SEEN_GUIDE = booleanPreferencesKey("seen_guide")
         /** 已同意的条款版本（1.3.5b）。0 = 从未同意。 */
         private val KEY_TERMS_VERSION = intPreferencesKey("terms_version")
@@ -460,6 +473,57 @@ class SettingsStore(
 
     suspend fun setUpdateMarkerCount(count: Long) =
         dataStore.edit { it[KEY_UPDATE_MARKER_COUNT] = count }
+
+    /** 上次已提示过的最高版本；成对读取（1.3.23）。 */
+    suspend fun updateNotifiedVersion(): UpdateNotifiedVersion? {
+        val prefs = dataStore.data.first()
+        val code = prefs[KEY_UPDATE_NOTIFIED_VERSION_CODE]
+        val name = prefs[KEY_UPDATE_NOTIFIED_VERSION_NAME]?.takeIf { it.isNotBlank() }
+        if (code == null && name == null) return null
+        return UpdateNotifiedVersion(code, name)
+    }
+
+    /**
+     * 记录已提示最高版本：code / name 在同一个 edit 里成对写入，并通过
+     * [UpdateCenter.mergeNotifiedUpdate] 做只增不减的保护（1.3.23）。
+     */
+    suspend fun setUpdateNotifiedVersion(versionCode: Int?, versionName: String?) =
+        dataStore.edit { prefs ->
+            val old = UpdateNotifiedVersion(
+                prefs[KEY_UPDATE_NOTIFIED_VERSION_CODE],
+                prefs[KEY_UPDATE_NOTIFIED_VERSION_NAME]?.takeIf { it.isNotBlank() },
+            )
+            val merged = UpdateCenter.mergeNotifiedUpdate(old, versionCode, versionName) ?: return@edit
+            if (merged.versionCode != null) {
+                prefs[KEY_UPDATE_NOTIFIED_VERSION_CODE] = merged.versionCode
+            } else {
+                prefs.remove(KEY_UPDATE_NOTIFIED_VERSION_CODE)
+            }
+            if (merged.versionName != null) {
+                prefs[KEY_UPDATE_NOTIFIED_VERSION_NAME] = merged.versionName
+            } else {
+                prefs.remove(KEY_UPDATE_NOTIFIED_VERSION_NAME)
+            }
+        }
+
+    suspend fun updateLastAnnouncementId(): Long? =
+        dataStore.data.first()[KEY_UPDATE_LAST_ANNOUNCEMENT_ID]
+
+    suspend fun setUpdateLastAnnouncementId(postId: Long) =
+        dataStore.edit { it[KEY_UPDATE_LAST_ANNOUNCEMENT_ID] = postId }
+
+    suspend fun updatePendingInstall(): PendingUpdateInstall? =
+        dataStore.data.first()[KEY_UPDATE_PENDING_INSTALL]
+            ?.let { raw -> runCatching { storeJson.decodeFromString<PendingUpdateInstall>(raw) }.getOrNull() }
+
+    suspend fun setUpdatePendingInstall(pending: PendingUpdateInstall?) =
+        dataStore.edit { prefs ->
+            if (pending == null) {
+                prefs.remove(KEY_UPDATE_PENDING_INSTALL)
+            } else {
+                prefs[KEY_UPDATE_PENDING_INSTALL] = storeJson.encodeToString(pending)
+            }
+        }
 
     suspend fun setLastBoard(id: Long, name: String) = dataStore.edit {
         it[KEY_LAST_BOARD_ID] = id

@@ -23,6 +23,7 @@ import com.qihaodao.xdnmb.data.net.fillKnownReplyCounts
 import com.qihaodao.xdnmb.data.net.mergeFeedRefresh
 import com.qihaodao.xdnmb.data.net.mergeThreadPage
 import com.qihaodao.xdnmb.data.net.pageVerdict
+import com.qihaodao.xdnmb.ui.common.UpdateWatch
 import com.qihaodao.xdnmb.ui.content.htmlToPlainText
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -162,7 +163,7 @@ class ThreadDetailViewModel(private val container: AppContainer) : ViewModel() {
             )
         }
 
-    fun open(tid: Long, page: Int = 1, forumName: String = "") {
+    fun open(tid: Long, page: Int = 1, forumName: String = "", openLatest: Boolean = false) {
         if (forumName.isNotBlank()) this.forumName = forumName
         val isNewThread = this.tid != tid
         if (isNewThread) {
@@ -191,17 +192,60 @@ class ThreadDetailViewModel(private val container: AppContainer) : ViewModel() {
         // open() 在组合后的首个协程里同步执行，早于首帧布局，这个时序是安全的。
         restoring = true
 
+        if (openLatest) onlyPo = false
         if (isNewThread || thread == null) {
-            restoreOnFirstEntry(tid)
+            restoreOnFirstEntry(tid, preferLatest = openLatest)
         }
 
         viewModelScope.launch {
             subscribed = container.history.isSubscribed(tid)
 
             if (!isNewThread && thread != null) {
-                // 回到本串：列表还在，只是滚动位置的持有者没了，停回原来看的那一楼
-                restoreAnchor()
+                if (openLatest) {
+                    // 从更新 / 公告弹窗「前往发布串最新回复」：同一串已在栈里也强制去最后一页最新楼。
+                    jumpToLatest()
+                } else {
+                    // 回到本串：列表还在，只是滚动位置的持有者没了，停回原来看的那一楼
+                    restoreAnchor()
+                }
                 return@launch
+            }
+        }
+    }
+
+    /** 取当前回应数 → 最后一页 → 定位到最新一条真实回应；不复用旧阅读位置。 */
+    private suspend fun loadLatestPage() {
+        val probed = runCatching { container.api.getThreadReplyCountOrNull(tid) }.getOrNull()
+            ?.takeIf { it >= 0 }
+        val dto: ThreadDto
+        val lastPage: Int
+        if (probed != null) {
+            lastPage = UpdateWatch.pageOf(probed).coerceAtLeast(1)
+            dto = container.api.getThread(tid, lastPage)
+        } else {
+            // 回应数探针失败时退回先读第 1 页拿 ReplyCount，再决定最后一页。
+            val first = container.api.getThread(tid, 1)
+            lastPage = UpdateWatch.pageOf(first.replyCount ?: first.replies.size).coerceAtLeast(1)
+            dto = if (lastPage <= 1) first else container.api.getThread(tid, lastPage)
+        }
+        applyPage(dto, lastPage, append = false)
+        val newest = dto.replies.lastOrNull { it.id != TIPS_POST_ID }?.id
+        setScrollTarget(newest ?: tid)
+    }
+
+    /** 同一串已载入时，从弹窗要求直达最新回复（1.3.22）。 */
+    private fun jumpToLatest() {
+        job?.cancel()
+        loading = true
+        error = null
+        job = viewModelScope.launch {
+            try {
+                loadLatestPage()
+            } catch (t: Throwable) {
+                if (!t.isCancellationLike()) error = t.readable()
+            } finally {
+                loading = false
+                if (scrollTarget == null) restoring = false
             }
         }
     }
@@ -213,11 +257,22 @@ class ThreadDetailViewModel(private val container: AppContainer) : ViewModel() {
      * 页码漂移（删楼）时降级为二分查找；只有楼号的旧记录也走二分；
      * 都找不到就回第 1 页。
      */
-    private fun restoreOnFirstEntry(tid: Long) {
+    private fun restoreOnFirstEntry(tid: Long, preferLatest: Boolean = false) {
         job?.cancel()
         loading = true
         error = null
         job = viewModelScope.launch {
+            if (preferLatest) {
+                try {
+                    loadLatestPage()
+                } catch (t: Throwable) {
+                    if (!t.isCancellationLike()) error = t.readable()
+                } finally {
+                    loading = false
+                    if (scrollTarget == null) restoring = false
+                }
+                return@launch
+            }
             val pos = runCatching { container.history.lastReadPosition(tid) }.getOrNull()
             // 先垫上上次的快照（1.3.1e）。
             //

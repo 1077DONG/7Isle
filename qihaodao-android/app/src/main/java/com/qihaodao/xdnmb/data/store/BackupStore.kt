@@ -160,6 +160,10 @@ class BackupStore(
             // 「上次看到的更新提示回应数」（1.3.2）：只是本机的比较基线。
             // 换台机器重新建一次基线更合理——搬过去会让对方莫名其妙少一次提示
             "update_marker_count",
+            // 已提示过的版本也是本机状态（1.3.22）：跟着备份搬过去会吞掉另一台机器的提示
+            "update_notified_version_code", "update_notified_version_name",
+            "update_last_announcement_id",
+            "update_pending_install",
         )
 
         /**

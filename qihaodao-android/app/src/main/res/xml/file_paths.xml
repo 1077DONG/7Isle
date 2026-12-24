@@ -10,4 +10,8 @@
     <cache-path
         name="share"
         path="share/" />
+    <!-- 应用内更新（1.3.22）：只暴露下载中的 APK 目录，安装器通过临时 uri 读取。 -->
+    <cache-path
+        name="updates"
+        path="updates/" />
 </paths>

@@ -85,6 +85,40 @@ fun resolveChosenCookie(cookies: List<CookieProfile>, chosenId: String?): Cookie
     chosenId?.let { id -> cookies.firstOrNull { it.id == id } }
 
 /**
+ * 内联「当前选中」在收到“上次发帖使用”变化时的同步结果（1.3.23）。
+ *
+ * - 有失败待重试的已确认饼干时，保持它，不让外部的「上次发帖使用」覆盖；
+ * - 否则跟随最新的 lastPostCookieId（短回应在另一入口选了 B，长编辑器也要选中 B）；
+ * - 更新值暂时无效时保留当前有效选中，再回落第一块。
+ */
+fun syncedInlineCookieId(
+    cookies: List<CookieProfile>,
+    lastPostCookieId: String?,
+    confirmedId: String?,
+    preserveConfirmed: Boolean,
+    currentSelected: String?,
+): String? {
+    val confirmed = confirmedId?.takeIf { id -> cookies.any { it.id == id } }
+    if (preserveConfirmed && confirmed != null) return confirmed
+    val last = lastPostCookieId?.takeIf { id -> cookies.any { it.id == id } }
+    if (last != null) return last
+    return currentSelected?.takeIf { id -> cookies.any { it.id == id } }
+        ?: cookies.firstOrNull()?.id
+}
+
+/**
+ * 内联选择实际生效的饼干 id（1.3.24 审核 P2-1）。
+ *
+ * 仅「失败待重试」时优先已确认的 confirmed；成功后 confirmed 可能还是上一块旧值，
+ * 非失败态必须以最新内联选择 / lastPost 为准，显示与发送共用本函数。
+ */
+fun effectiveInlineCookieId(
+    failedAttempt: Boolean,
+    confirmedId: String?,
+    inlineId: String?,
+): String? = if (failedAttempt) confirmedId ?: inlineId else inlineId ?: confirmedId
+
+/**
  * 用户主动按下发送时的决定。
  *
  * 开关关闭、或只有一块：不询问，按 [defaultSendCookieId] 直接发送。

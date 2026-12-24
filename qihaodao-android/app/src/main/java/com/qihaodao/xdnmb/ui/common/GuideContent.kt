@@ -290,6 +290,15 @@ object GuideHints {
             body = "屏蔽只在本机生效：屏蔽单串后它不再出现在任何列表；屏蔽某块饼干后，其串与回应都不再显示；" +
                 "时间线可按来源版块隐藏，每条时间线各有一份名单，版块页没有这项设置。",
         ),
+        GuideTopic(
+            id = "data_update",
+            section = GuideSection.DATA,
+            title = "版本更新与公告",
+            body = "应用启动后会自动检查一次 GitHub Releases，也可能读取发布串里的公告；" +
+                "在「设置 → 关于」可手动检查更新。发现新版本时可选应用内下载（校验 SHA-256 与签名后交系统安装器确认）、" +
+                "前往发布串最新回复，或前往 GitHub Releases；GitHub 暂时连不上时仍保留公告与发布串入口。" +
+                "同一版本只自动提示一次，点「稍后」后不会反复打扰。",
+        ),
     )
 
     private val topicMap: Map<String, GuideTopic> = topics.associateBy { it.id }

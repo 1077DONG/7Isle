@@ -26,6 +26,8 @@ import com.qihaodao.xdnmb.ui.common.SendCookieSnapshot
 import com.qihaodao.xdnmb.ui.common.defaultSendCookieId
 import com.qihaodao.xdnmb.ui.common.insertAtCursor
 import com.qihaodao.xdnmb.ui.common.localNowText
+import com.qihaodao.xdnmb.ui.common.syncedInlineCookieId
+import com.qihaodao.xdnmb.data.store.withAutoFilledName
 import com.qihaodao.xdnmb.ui.content.IslandText
 import com.qihaodao.xdnmb.ui.content.htmlToPlainText
 import kotlinx.coroutines.flow.first
@@ -312,13 +314,18 @@ class EditorViewModel(
                 availableCookies = list
                 sendSession = sendSession.cookiesChanged(list)
                 if (selectedCookieId == null || list.none { it.id == selectedCookieId }) {
-                    selectedCookieId = replySendEntry?.session?.confirmed?.id
+                    val last = container.settings.lastPostCookieIdFlow.first()
+                    val confirmed = replySendEntry?.session?.confirmed?.id
                         ?.takeIf { id -> list.any { it.id == id } }
-                        ?: defaultSendCookieId(
+                    selectedCookieId = if (sendSession.failedAttempt && confirmed != null) {
+                        confirmed
+                    } else {
+                        defaultSendCookieId(
                             cookies = list,
-                            lastPostCookieId = container.settings.lastPostCookieIdFlow.first(),
+                            lastPostCookieId = last,
                             activeReadCookieId = container.cookies.activeReadFlow.first()?.id ?: activeCookieId,
                         )
+                    }
                 }
             }
         }
@@ -329,17 +336,49 @@ class EditorViewModel(
             container.settings.chooseCookieBeforeSendFlow.collect { enabled ->
                 chooseCookieBeforeSend = enabled
                 if (!enabled) {
-                    // 从「发送前确认」切回内联选择时，显示实际已确认 / 刚使用的那块而不是过期默认。
-                    replySendEntry?.session?.confirmed?.id
-                        ?.takeIf { id -> availableCookies.any { it.id == id } }
-                        ?.let { selectedCookieId = it }
+                    // 从「发送前确认」切回内联选择时，与短回应同一口径：只有失败待重试才优先
+                    // confirmed，否则以最新 lastPost / 当前选择为准（1.3.24 审核 P2-1）。
+                    val last = runCatching { container.settings.lastPostCookieIdFlow.first() }.getOrNull()
+                    val next = syncedInlineCookieId(
+                        cookies = availableCookies,
+                        lastPostCookieId = last,
+                        confirmedId = replySendEntry?.session?.confirmed?.id,
+                        preserveConfirmed = sendSession.failedAttempt,
+                        currentSelected = selectedCookieId,
+                    )
+                    if (next != null) selectedCookieId = next
                 }
+            }
+        }
+        // 另一个入口（短回应）选了新饼干会写「上次发帖使用」；带图/长文编辑器若已经存在，
+        // 内联选中也要跟着变，不能等 ViewModel 重建才刷新（1.3.23 审核 P2-7）。
+        viewModelScope.launch {
+            container.settings.lastPostCookieIdFlow.collect { last ->
+                if (availableCookies.isEmpty()) return@collect
+                val next = syncedInlineCookieId(
+                    cookies = availableCookies,
+                    lastPostCookieId = last,
+                    confirmedId = replySendEntry?.session?.confirmed?.id,
+                    preserveConfirmed = sendSession.failedAttempt,
+                    currentSelected = selectedCookieId,
+                )
+                if (next != null) selectedCookieId = next
             }
         }
         viewModelScope.launch {
             val settings = container.settings
             val defaultName = settings.defaultNameFlow.first()
-            if (name.isBlank() && defaultName.isNotBlank()) name = defaultName
+            if (name.isBlank() && defaultName.isNotBlank()) {
+                val tid = replyDraftTid
+                if (tid != null) {
+                    // 自动回填不算用户编辑：绕过 name setter 的失效逻辑，直接写共享草稿，
+                    // 并把短回应失败快照里回退的「无名氏」对齐为实际将提交的默认名字（P2-8）。
+                    container.replyDrafts.setName(tid, defaultName)
+                    failedAttemptPayload = failedAttemptPayload?.withAutoFilledName(defaultName)
+                } else {
+                    localName = defaultName
+                }
+            }
             email = settings.defaultEmailFlow.first()
             watermark = settings.watermarkFlow.first()
 
