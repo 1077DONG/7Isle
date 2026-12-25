@@ -17,6 +17,8 @@
 
 正式版安装包见 [GitHub Releases](https://github.com/1077DONG/7Isle/releases)，问题反馈请使用 [GitHub Issues](https://github.com/1077DONG/7Isle/issues)。
 
+想整体了解七号岛？可以查看 [《七号岛》项目介绍 PPT（1.3.27 版，18 页）](docs/7Isle-intro-1.3.27.pptx)，内容涵盖项目由来、界面与功能、工程架构以及获取方式。
+
 ## 七号岛1.3.27更新介绍
 
 2026年真的是值得难忘的一年啊，肥哥在这一年也留下了很多故事吧，在2027到来之前，七号岛正式版1.3.27现已发布
@@ -327,6 +329,7 @@ Windows PowerShell / cmd 中把 `./gradlew` 换成 `.\gradlew.bat`。也可以�
 | 路径 | 内容 |
 |---|---|
 | `qihaodao-android/` | Android 工程：`app/src/main` 为应用源码与资源，`app/src/test` 为单元测试 |
+| `docs/` | 对外介绍资料（项目介绍 PPT） |
 | `LICENSE` / `NOTICE` | 许可证与第三方组件、素材说明 |
 | `.github/` | CI 工作流、Issue / PR 模板与 Dependabot 配置 |
 | `scripts/` | 贡献者本地检查脚本（离线核心测试 + 构建） |
