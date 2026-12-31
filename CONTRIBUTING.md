@@ -1,10 +1,11 @@
 # 贡献与反馈指南
 
-七号岛是个人维护的开源项目，当前只以 GitHub Issues 接收问题反馈，**不主动征集 PR**。欢迎先开 Issue 说明问题或建议；较大的改动请先讨论，未经沟通的 PR 可能不会被合并。提交 Issue 或 PR 即表示同意相关内容按项目现有的 MIT 许可证处理。
+七号岛是个人维护的开源项目，反馈、建议和代码改动都欢迎，但不承诺响应时限。先开 Issue 说明情况或认领已有 Issue 都可以；较大的改动请先讨论，未经沟通的 PR 可能不会被合并。提交 Issue 或 PR 即表示同意相关内容按项目现有的 MIT 许可证处理。
 
 ## 先读这些
 
 - 功能、安装与数据边界：[README.md](README.md)
+- 代码怎么读、测试写在哪：[DEVELOPMENT.md](DEVELOPMENT.md)
 - 安全漏洞和饼干泄露：请勿开公开 Issue，见 [SECURITY.md](SECURITY.md)
 - 运行环境：JDK 17、Android SDK Platform 35、Build-Tools 35.0.0
 
@@ -35,6 +36,12 @@ cd qihaodao-android
 ### CI
 
 GitHub Actions 在推送到 `main` 与面向 `main` 的 Pull Request 上运行 [.github/workflows/ci.yml](.github/workflows/ci.yml)：校验 Wrapper、运行 `CoreLogicTest`、构建 Debug 与未签名 Release，并在 7 天内保留测试报告与 APK 产物。CI 不读取签名密钥、不设置站点凭据、不跑真实站点测试。Actions 里的 APK 只是用于验证构建，**不是维护者签名的正式发布包**。
+
+## 想帮忙，从哪开始
+
+不用先把几万行代码读完。先看置顶的[下一轮候选需求总览](https://github.com/1077DONG/7Isle/issues/25)，每条候选都单独开了 Issue，写了现状、相关位置和还没定的地方。看中哪条就在对应 Issue 下说一声，免得撞车；标了 `help wanted` 的可以认领，标了 `good first issue` 的一般边界更小，适合第一次参与。
+
+还不知道方案，或者只是发现了一个小毛病，也欢迎先开 Issue 说。代码怎么分块、改完往哪加测试，见 [DEVELOPMENT.md](DEVELOPMENT.md)；有拿不准的地方就在 Issue 里问，不用等全看懂再开口。
 
 ## 反馈与改动原则
 

@@ -19,6 +19,8 @@
 
 想整体了解七号岛？可以查看 [《七号岛》项目介绍 PPT（1.3.27 版，18 页）](docs/7Isle-intro-1.3.27.pptx)，内容涵盖项目由来、界面与功能、工程架构以及获取方式。
 
+想自己构建或者改点东西？先看 [贡献指南](CONTRIBUTING.md) 和 [开发导览](DEVELOPMENT.md)。
+
 ## 七号岛1.3.27更新介绍
 
 2026年真的是值得难忘的一年啊，肥哥在这一年也留下了很多故事吧，在2027到来之前，七号岛正式版1.3.27现已发布
@@ -313,7 +315,7 @@ Windows PowerShell / cmd 中把 `./gradlew` 换成 `.\gradlew.bat`。也可以�
 
 ## 反馈与安全
 
-- 问题反馈与功能建议：请先读 [`CONTRIBUTING.md`](CONTRIBUTING.md)，再通过项目的 [GitHub Issues](https://github.com/1077DONG/7Isle/issues) 提交。当前只以 Issues 接收反馈，不征集 PR，也不承诺响应时限。提交前请去掉真实饼干、Cookie、keystore、密码、备份内容与未打码的日志或截图。
+- 问题反馈与功能建议：请先读 [`CONTRIBUTING.md`](CONTRIBUTING.md)，再通过项目的 [GitHub Issues](https://github.com/1077DONG/7Isle/issues) 提交。想一起改代码也欢迎，先看 [开发导览](DEVELOPMENT.md) 和置顶的候选需求总览；当前不承诺响应时限。提交前请去掉真实饼干、Cookie、keystore、密码、备份内容与未打码的日志或截图。
 - 安全漏洞或凭据泄露：请先读 [`SECURITY.md`](SECURITY.md)，优先使用仓库的[私密漏洞报告](https://github.com/1077DONG/7Isle/security/advisories/new)（Security → Report a vulnerability），不要公开披露可利用细节或真实凭据。提供复现时也不要附上仍有效的真实饼干。
 - 若怀疑自己的饼干已泄露：请尽快在站点侧更换或作废饼干，并清理本机备份中的旧值。
 
@@ -333,6 +335,6 @@ Windows PowerShell / cmd 中把 `./gradlew` 换成 `.\gradlew.bat`。也可以�
 | `LICENSE` / `NOTICE` | 许可证与第三方组件、素材说明 |
 | `.github/` | CI 工作流、Issue / PR 模板与 Dependabot 配置 |
 | `scripts/` | 贡献者本地检查脚本（离线核心测试 + 构建） |
-| `CONTRIBUTING.md` / `SECURITY.md` | 贡献与反馈指南、私密安全报告说明 |
+| `CONTRIBUTING.md` / `DEVELOPMENT.md` / `SECURITY.md` | 贡献与反馈指南、开发导览、私密安全报告说明 |
 
 本仓库**不包含**发布签名（`keystore/`、`keystore.properties`）、内部文档、历史交付与构建产物。
